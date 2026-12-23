@@ -18,7 +18,7 @@ The app is one self-contained program. It installs no libraries and changes no s
 
 ## What the port adds
 
-**AppLoad window** (`qtfb.rs`). The app connects to AppLoad's `qtfb` socket and draws into shared memory. It reports the exact area that changed, which keeps e-ink refreshes small. An open page at rest refreshes nothing.
+**AppLoad window** (`qtfb.rs`). The app connects to AppLoad's `qtfb` socket and draws into shared memory. It reports the exact area that changed, which keeps e-ink refreshes small. An open page at rest refreshes nothing. After a drag, such as a selection, it reports the whole area once more, because the screen seems to skip one of many quick updates now and then.
 
 **Touch, pen, and buttons.** Touches are ignored while the pen is in use. Taps in the strip where AppLoad's bar is pulled down don't turn the page.
 
@@ -34,10 +34,10 @@ The changes are in [`patches/`](../patches), on top of one fixed version of Read
 
 | Patch | Contents |
 | --- | --- |
-| `01-tablet.patch` | AppLoad window, touch, pen, Wi-Fi, and scrolling (Rust, JavaScript) |
+| `01-tablet.patch` | AppLoad window, touch, pen, Wi-Fi, scrolling, and the kept picture of the library (Rust, JavaScript) |
 | `02-sync.patch` | Sync for a tablet that is mostly offline (TypeScript) |
 | `03-eink.patch` | Colors, messages, and scrollbars on e-ink (TypeScript) |
-| `04-library.patch` | A faster return to the library, and the version in the About window (TypeScript) |
+| `04-library.patch` | A faster return to the library, which shows as it was while the new one is built, and the version in the About window (TypeScript) |
 
 All other code is Readest's, unchanged.
 

@@ -39,7 +39,7 @@ class Closing(unittest.TestCase):
         for i in range(6):
             with S.AppLoad(d, [F.MOBY]) as a:
                 a.settle(need=3, quiet=2); a.drag(*S.line(a.shot(), 600 + i * 90), hold=1.2); time.sleep(1.5)
-                p = S.find(a.shot(), (0x4a, 0xde, 0x80)); p and a.tap(*p); a.tap(*S.at(1400, 2000)); time.sleep(random.random() * 1.5)
+                p = S.find(a.shot(), (0xac, 0xff, 0x85)); p and a.tap(*p); a.tap(*S.at(1400, 2000)); time.sleep(random.random() * 1.5)
                 os.killpg(a.app.pid, signal.SIGKILL); a.app.wait()
             self.assertEqual([b['title'] for b in S.library(d)], ['Moby-Dick']); json.load(open(S.config(d))); json.load(open(S.settings_path(d)))
         with S.AppLoad(d, [F.MOBY]) as a: a.settle(need=3, quiet=3)

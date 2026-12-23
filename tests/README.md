@@ -15,12 +15,13 @@ own network and `/tmp`, so nothing reaches Readest's servers. Expect about 20 mi
 | `test_0_import` | First start, importing and opening a book |
 | `test_1_screen` | The same pixels as Lite's own window, refreshes per page turn, nothing drawn at rest |
 | `test_2_input` | Taps, swipes, buttons, finger and pen selection, palm, AppLoad's faults |
-| `test_3_reader` | Highlights in five colors, the place kept, two columns, contents, 150 page turns |
+| `test_3_reader` | Highlights in five colors, one green for all, the dots in the list, the place kept, two columns, contents, 150 page turns |
 | `test_4_lifecycle` | Failed starts, closing, being killed, full disk, damaged files, sleep |
 | `test_5_library` | 461 books, odd names, broken books, a long book |
 | `test_6_package` | The folders that go on the tablet, for both processors |
 | `test_7_sync` | Place, highlights and deletions both ways, offline, conflicts, failing server, 461-book account |
 | `test_8_by_hand` | Import and sign-in by touch, a wrong password |
+| `test_9_closing` | The library shown at once after a book closes, taps before it is ready, a scrolled shelf, a save that fails |
 | `test_9_install` | `install.sh`: every check, and that it installs only when all is well |
 | `test_9_sideload` | `library-to-tablet.py`: a whole library copied over, then signing in |
 | `test_9_pages` | The page number changes with every turn |

@@ -12,9 +12,9 @@ The suite runs the released program on a Linux computer, in an emulator of the t
 
 Each test operates the app through its interface, then checks the picture on the screen, the saved files, and what reached the server.
 
-There are 107 tests. **[Results for each test](test-results.md)**
+There are 115 tests. **[Results for each test](test-results.md)**
 
-All of them were run on version 0.1.4 for the Paper Pro and the Move. For the reMarkable 1 and 2, they were last run on version 0.1.3. The 0.1.4 build for those two wasn't tested.
+All of them were run on version 0.1.5 for the Paper Pro and the Move. For the reMarkable 1 and 2, they were last run on version 0.1.3. The 0.1.5 build for those two wasn't tested.
 
 Some tests failed at first and passed when run again:
 
@@ -24,6 +24,8 @@ Some tests failed at first and passed when run again:
 - **0.1.3, all tablets:** two faults in the app were found and corrected. The library could stay blank after a quick flick, and Wi-Fi that was switched off by hand during a sync could come back on. The app's own unit tests now cover both.
 - **0.1.3, Paper Pro:** the first sign-in with a library of 461 books was slow while other tests ran, and the app then took longer than 5 seconds to close. Alone, it passed, and took as long as in 0.1.2.
 - **0.1.4, Move:** highlights that go both ways between two devices failed once, at the step that picks a color, while other work loaded the computer. It then passed 10 times out of 10.
+- **0.1.5, both tablets:** six tests stopped at once because of the computer: it lacked a program that the tests of the install and library scripts need, and the suite was in a folder that one Wi-Fi test covers up. With both corrected, they passed.
+- **0.1.5, Move:** a new test took the look of the pressed close button for the first picture after closing a book. Another new test sometimes started before the library had scrolled. The tests were corrected, and the app wasn't changed.
 
 The results mark a test "second run" when its latest result came from a second run.
 

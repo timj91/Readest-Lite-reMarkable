@@ -2,9 +2,9 @@
 import json, time, unittest
 import standin as S, fixtures as F
 FWD = S.at(1400, 1100)
+CONTENTS = S.place((56, 44), (108, 1624), (56, 44))
 TWO = dict(gapPercent=7, **S.place(dict(marginLeftPx=36, marginRightPx=36, maxInlineSize=420), dict(marginLeftPx=20, marginRightPx=20, maxInlineSize=220), dict(marginLeftPx=36, marginRightPx=36, maxInlineSize=380)))
-SWATCH = dict(red=(0xf8, 0x71, 0x71), yellow=(0xfa, 0xcc, 0x15), green=(0x4a, 0xde, 0x80), blue=(0x60, 0xa5, 0xfa), violet=(0xa7, 0x8b, 0xfa))
-VIVID = dict(red=(0xff, 0x62, 0x59), yellow=(0xff, 0xe4, 0x33), green=(0x4c, 0xde, 0x77), blue=(0x59, 0xa3, 0xff), violet=(0xa0, 0x00, 0xff))   # what a highlight is drawn in
+SWATCH = VIVID = dict(red=(0xff, 0x62, 0x59), yellow=(0xff, 0xe4, 0x33), green=(0xac, 0xff, 0x85), blue=(0x59, 0xa3, 0xff), violet=(0xa0, 0x00, 0xff))   # what the picker shows and a highlight is drawn in
 
 def highlight(a, y, colour):
     img = a.do(a.drag, *S.line(a.shot(), y), hold=1.2); at = S.find(img, SWATCH[colour])
@@ -33,6 +33,25 @@ class Highlights(unittest.TestCase):
         for c in SWATCH: self.assertGreater(hue(img, c), S.area(8000), c); self.assertGreater(strength(img, c), .97, f'{c} is pale')
         with S.AppLoad(d, [F.MOBY]) as a:
             a.settle(need=3, quiet=5); self.assertEqual(S.changed(a.shot(), img), 0, 'the page looks different after a restart')
+
+    def test_the_list_shows_each_colour(self):
+        with S.AppLoad(F.moby('dots', isColorEink=True), [F.MOBY]) as a:
+            a.settle(need=3, quiet=4)
+            for y, c in zip([600, 830, 1020], ['green', 'red', 'violet']): highlight(a, y, c)
+            a.do(a.tap, *S.at(810, 30)); a.do(a.tap, *CONTENTS); img = a.do(a.tap, *S.place((242, 2109), (478, 1624), (242, 2109))); a.shot('dots')
+        side = img[:, :S.place(150, 110, 150)]; at = [S.np.argwhere((side == VIVID[c]).all(axis=2)) for c in ('green', 'red', 'violet')]
+        for p in at: self.assertGreater(len(p), S.area(600)); self.assertLess(S.np.ptp(p[:, 0]), 50 * S.MODEL.scale / 2)
+        self.assertLess(at[0][:, 0].max(), at[1][:, 0].min()); self.assertLess(at[1][:, 0].max(), at[2][:, 0].min())
+
+    def test_a_green_picked_elsewhere_shows_in_the_same_one(self):
+        """A dark green is hard to read on the tablet's screen; what is kept stays as it was picked."""
+        d = F.moby('greens', isColorEink=True)
+        with S.AppLoad(d, [F.MOBY]) as a:
+            a.settle(need=3, quiet=4); highlight(a, 600, 'green'); time.sleep(3); a.term()
+        S.edit(S.config(d), lambda j: [n.update(color='#17c138') for n in j['booknotes']])
+        with S.AppLoad(d, [F.MOBY]) as a:
+            a.settle(need=3, quiet=5); self.assertGreater(hue(a.shot(), 'green'), S.area(8000)); self.assertLess(a.term(), 2)
+        self.assertEqual([n['color'] for n in notes(d)], ['#17c138'])
 
     def test_without_colour_mode_highlights_are_black_and_white(self):
         with S.AppLoad(F.moby('bw', isColorEink=False), [F.MOBY]) as a:

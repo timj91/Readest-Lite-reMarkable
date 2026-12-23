@@ -1,3 +1,83 @@
+diff --git a/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts b/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts
+index 6fec1ef..a6ea4a3 100644
+--- a/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts
++++ b/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts
+@@ -7,6 +7,8 @@ import {
+   filterExportGroups,
+   findAnnotationAtCfi,
+   getAnnotationOverlayColor,
++  getDrawnHighlightHex,
++  isGreen,
+   mergeRestyledAnnotation,
+   resolveAnnotationClick,
+   summarizeAnnotationHub,
+@@ -429,3 +431,38 @@ describe('annotation handle coordinate spaces', () => {
+     }
+   });
+ });
++
++describe('getDrawnHighlightHex', () => {
++  const settings = {
++    globalReadSettings: { customHighlightColors: { green: '#4ade80', red: '#f87171' } },
++  } as unknown as SystemSettings;
++  const rm = { isEink: true, isColorEink: true };
++  const green = '#acff85';
++
++  it('knows a green from its neighbours and from gray', () => {
++    // Tailwind's lime to emerald, Zotero's, the plain ones, a dark and a pale one
++    const greens =
++      '#a3e635 #4ade80 #4cde77 #34d399 #10b981 #5fb236 #00ff00 #008000 #14532d #bbf7d0';
++    for (const hex of greens.split(' ')) expect(isGreen(hex), hex).toBe(true);
++    for (const hex of '#facc15 #ffff00 #2dd4bf #22d3ee #60a5fa #808080 #7f8a7f #ffffff red'.split(
++      ' ',
++    ))
++      expect(isGreen(hex), hex).toBe(false);
++  });
++
++  it('draws every green tint in the one that reads well on color e-ink', () => {
++    for (const color of ['green', '#4ADE80', '#17c138', '#5fb236'])
++      expect(getDrawnHighlightHex(settings, rm, false, color)).toBe(green);
++    expect(getDrawnHighlightHex(settings, rm, false, 'red')).toBe('#ff6259');
++    expect(getDrawnHighlightHex(settings, rm, false, '#123456')).toBe('#123456');
++  });
++
++  it('keeps a line strong, and the color as it is on other screens and dark pages', () => {
++    expect(getDrawnHighlightHex(settings, rm, false, 'green', 'underline')).toBe('#4cde77');
++    expect(getDrawnHighlightHex(settings, rm, true, 'green')).toBe('#4ade80');
++    expect(getDrawnHighlightHex(settings, { ...rm, isEink: false }, false, 'green')).toBe(
++      '#4ade80',
++    );
++    expect(getDrawnHighlightHex(settings, rm, false)).toBeUndefined();
++  });
++});
+diff --git a/apps/readest-app/src/__tests__/components/annotator/HighlightOptionsSwatch.test.tsx b/apps/readest-app/src/__tests__/components/annotator/HighlightOptionsSwatch.test.tsx
+index c1cc403..2027d0d 100644
+--- a/apps/readest-app/src/__tests__/components/annotator/HighlightOptionsSwatch.test.tsx
++++ b/apps/readest-app/src/__tests__/components/annotator/HighlightOptionsSwatch.test.tsx
+@@ -72,7 +72,8 @@ vi.mock('@/helpers/settings', () => ({
+   saveSysSettings: vi.fn(),
+ }));
+ 
+-vi.mock('@/app/reader/utils/annotatorUtil', () => ({
++vi.mock('@/app/reader/utils/annotatorUtil', async (importOriginal) => ({
++  ...(await importOriginal<typeof import('@/app/reader/utils/annotatorUtil')>()),
+   getHighlightColorLabel: () => undefined,
+ }));
+ 
+@@ -251,11 +252,11 @@ describe('e-ink chip legibility', () => {
+     expect(getStyleGlyph(container, 'underline').className).toContain('text-base-content');
+   });
+ 
+-  it('leaves color e-ink on the real palette, where the check reads as content ink', () => {
++  it('shows color e-ink the colors as the page has them, where the check reads as content ink', () => {
+     mockViewSettings = { isEink: true, isColorEink: true };
+     const { container } = renderOptions('yellow');
+ 
+-    expect(getStyleGlyph(container, 'highlight').style.backgroundColor).toBe('rgb(250, 204, 21)');
++    expect(getStyleGlyph(container, 'highlight').style.backgroundColor).toBe('rgb(255, 228, 51)');
+     expect(getCheck(container).classList.contains('text-base-content')).toBe(true);
+   });
+ });
 diff --git a/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts b/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts
 index fd4feae..e09c848 100644
 --- a/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts
@@ -35,28 +115,278 @@ index e2d250f..f883256 100644
      );
      containerRef.current.style.setProperty(
        '--overlayer-highlight-blend-mode',
+diff --git a/apps/readest-app/src/app/reader/components/annotator/HighlightOptions.tsx b/apps/readest-app/src/app/reader/components/annotator/HighlightOptions.tsx
+index 9ccb188..5496eb7 100644
+--- a/apps/readest-app/src/app/reader/components/annotator/HighlightOptions.tsx
++++ b/apps/readest-app/src/app/reader/components/annotator/HighlightOptions.tsx
+@@ -11,7 +11,7 @@ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
+ import { useDragScroll } from '@/hooks/useDragScroll';
+ import { saveSysSettings } from '@/helpers/settings';
+ import { LONG_HOLD_THRESHOLD } from '@/services/constants';
+-import { getHighlightColorLabel } from '../../utils/annotatorUtil';
++import { getDrawnHighlightHex, getHighlightColorLabel } from '../../utils/annotatorUtil';
+ import { stubTranslation as _ } from '@/utils/misc';
+ 
+ // Register strings for the i18next extractor. These keys are translated by the
+@@ -62,7 +62,9 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
+   const isBwEink = isEink && !isColorEink;
+   const einkBgColor = isDarkMode ? '#000000' : '#ffffff';
+   const einkFgColor = isDarkMode ? '#ffffff' : '#000000';
+-  const customColors = globalReadSettings.customHighlightColors;
++  // As the page shows it, so that what is picked is what comes.
++  const drawnColor = (color: HighlightColor, style?: HighlightStyle) =>
++    getDrawnHighlightHex(settings, settings.globalViewSettings, isDarkMode, color, style) || color;
+   const userColors = globalReadSettings.userHighlightColors ?? [];
+   const allColors: HighlightColor[] = [
+     ...DEFAULT_HIGHLIGHT_COLORS,
+@@ -210,7 +212,7 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
+   const resolveStyleColor = (style: HighlightStyle): string => {
+     const color =
+       selectedStyle === style ? selectedColor : globalReadSettings.highlightStyles[style];
+-    return customColors[color] || color;
++    return drawnColor(color, style);
+   };
+ 
+   const handleSelectStyle = (style: HighlightStyle) => {
+@@ -372,7 +374,7 @@ const HighlightOptions: React.FC<HighlightOptionsProps> = ({
+           .filter((c) => (isBwEink ? selectedColor === c : true))
+           .map((color) => {
+             const label = resolveHighlightLabel(color);
+-            const swatchColor = customColors[color] || color;
++            const swatchColor = drawnColor(color);
+             return (
+               <div key={color} className='relative flex shrink-0 items-center justify-center'>
+                 {previewColor === color && (
+diff --git a/apps/readest-app/src/app/reader/components/sidebar/AnnotationsToolbar.tsx b/apps/readest-app/src/app/reader/components/sidebar/AnnotationsToolbar.tsx
+index b09ff58..a8bc99f 100644
+--- a/apps/readest-app/src/app/reader/components/sidebar/AnnotationsToolbar.tsx
++++ b/apps/readest-app/src/app/reader/components/sidebar/AnnotationsToolbar.tsx
+@@ -6,10 +6,11 @@ import { MdChecklist, MdFilterList } from 'react-icons/md';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
+ import { useSettingsStore } from '@/store/settingsStore';
++import { useThemeStore } from '@/store/themeStore';
+ import { HighlightColor, HighlightStyle } from '@/types/book';
+ import {
+   AnnotationFilterKind,
+-  getHighlightColorHex,
++  getDrawnHighlightHex,
+   getHighlightColorLabel,
+   isDefaultHighlightColor,
+ } from '../../utils/annotatorUtil';
+@@ -47,6 +48,7 @@ const AnnotationsFilterPanel: React.FC<AnnotationsFilterPanelProps> = ({
+ }) => {
+   const _ = useTranslation();
+   const { settings } = useSettingsStore();
++  const isDarkMode = useThemeStore((s) => s.isDarkMode);
+ 
+   const filterLabels: Record<AnnotationFilterKind, string> = {
+     all: _('All'),
+@@ -131,7 +133,9 @@ const AnnotationsFilterPanel: React.FC<AnnotationsFilterPanelProps> = ({
+           <div className='flex flex-wrap items-center gap-1.5'>
+             {colors.map((color) => {
+               const included = !excludedColors.includes(color);
+-              const hex = getHighlightColorHex(settings, color) ?? color;
++              const hex =
++                getDrawnHighlightHex(settings, settings.globalViewSettings, isDarkMode, color) ??
++                color;
+               const label = resolveColorLabel(color);
+               return (
+                 <button
+diff --git a/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx b/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx
+index 9b8c65f..28b7de8 100644
+--- a/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx
++++ b/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx
+@@ -5,11 +5,12 @@ import { PiBookmarkSimple, PiHighlighter, PiNotePencil, PiScribbleLoop } from 'r
+ 
+ import { getDirFromUILanguage } from '@/utils/rtl';
+ import { useEnv } from '@/context/EnvContext';
+-import { BookNote, HighlightColor } from '@/types/book';
++import { BookNote } from '@/types/book';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { useBookProgress } from '@/store/readerProgressStore';
+ import { useReaderStore } from '@/store/readerStore';
+ import { useNotebookStore } from '@/store/notebookStore';
++import { useThemeStore } from '@/store/themeStore';
+ import { useBookDataStore } from '@/store/bookDataStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
+@@ -21,7 +22,7 @@ import { buildAnnotationCopyMarkdown } from '@/utils/note';
+ import { writeTextToClipboard } from '@/utils/clipboard';
+ import { nextBooknoteStamp } from '@/utils/booknoteStamp';
+ import { DEFAULT_NOTE_EXPORT_CONFIG } from '@/services/constants';
+-import { removeBookNoteOverlays } from '../../utils/annotatorUtil';
++import { getDrawnHighlightHex, removeBookNoteOverlays } from '../../utils/annotatorUtil';
+ import { parseNoteMarkdown } from '../../utils/noteMarkdown';
+ import { useSaveBooknoteNoteText } from '../../hooks/useSaveBooknoteNoteText';
+ import { useInlineTextEditor } from '../../hooks/useInlineTextEditor';
+@@ -65,12 +66,22 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+   const { getView, getViewsById, getViewSettings } = useReaderStore();
+   const { setNotebookEditAnnotation, setNotebookVisible } = useNotebookStore();
+ 
+-  const globalReadSettings = settings.globalReadSettings;
+-  const customColors = globalReadSettings.customHighlightColors;
+-
+   const { text, cfi, note } = item;
+   const kind = kindOf(item);
+   const kindIconSize = useResponsiveSize(12);
++  const isDarkMode = useThemeStore((s) => s.isDarkMode);
++  const viewSettings = getViewSettings(bookKey);
++  const isEink = !!viewSettings?.isEink;
++  // The badge's faint gray is solid black on e-ink, icon and all. What has a color shows that there.
++  const drawnColor = getDrawnHighlightHex(
++    settings,
++    viewSettings ?? undefined,
++    isDarkMode,
++    item.color,
++    item.style,
++  );
++  const dotColor =
++    isEink && viewSettings.isColorEink && item.type === 'annotation' ? drawnColor : undefined;
+   const isBookmark = item.type === 'bookmark';
+   const saveBooknoteNoteText = useSaveBooknoteNoteText(bookKey);
+   const saveBookmarkText = (draftText: string) => {
+@@ -296,11 +307,23 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+             onClick={(e) => e.stopPropagation()}
+             onChange={() => onToggleSelection(item.id)}
+           />
++        ) : dotColor ? (
++          <span
++            role='img'
++            aria-label={_(kind.label)}
++            className='border-base-content h-5 w-5 shrink-0 rounded-full border'
++            style={{ backgroundColor: dotColor }}
++          />
+         ) : (
+           <span
+             role='img'
+             aria-label={_(kind.label)}
+-            className='bg-base-content/10 text-base-content/60 flex h-5 w-5 shrink-0 items-center justify-center rounded-full'
++            className={clsx(
++              'flex h-5 w-5 shrink-0 items-center justify-center rounded-full',
++              isEink
++                ? 'eink-bordered text-base-content'
++                : 'bg-base-content/10 text-base-content/60',
++            )}
+           >
+             <kind.Icon size={kindIconSize} aria-hidden='true' />
+           </span>
+@@ -344,12 +367,12 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+                   {
+                     ...(item.style === 'highlight'
+                       ? {
+-                          backgroundColor: `color-mix(in srgb, ${customColors[item.color as HighlightColor] || item.color} calc(var(--overlayer-highlight-opacity, 0.3) * 100%), transparent)`,
++                          backgroundColor: `color-mix(in srgb, ${drawnColor ?? item.color} calc(var(--overlayer-highlight-opacity, 0.3) * 100%), transparent)`,
+                         }
+                       : {}),
+                     ...(item.style === 'underline' || item.style === 'squiggly'
+                       ? {
+-                          textDecorationColor: `color-mix(in srgb, ${customColors[item.color as HighlightColor] || item.color} 80%, transparent)`,
++                          textDecorationColor: `color-mix(in srgb, ${drawnColor ?? item.color} 80%, transparent)`,
+                         }
+                       : {}),
+                   } as React.CSSProperties
+diff --git a/apps/readest-app/src/app/reader/components/sidebar/BooknoteView.tsx b/apps/readest-app/src/app/reader/components/sidebar/BooknoteView.tsx
+index 9b8110a..beed782 100644
+--- a/apps/readest-app/src/app/reader/components/sidebar/BooknoteView.tsx
++++ b/apps/readest-app/src/app/reader/components/sidebar/BooknoteView.tsx
+@@ -11,6 +11,7 @@ import { useBookConfig, useBookDataStore } from '@/store/bookDataStore';
+ import { useEnv } from '@/context/EnvContext';
+ import { useReaderStore } from '@/store/readerStore';
+ import { useSettingsStore } from '@/store/settingsStore';
++import { useThemeStore } from '@/store/themeStore';
+ import { writeTextToClipboard } from '@/utils/clipboard';
+ import { nextBooknoteStamp } from '@/utils/booknoteStamp';
+ import {
+@@ -39,7 +40,7 @@ import {
+   isAnnotationEntry,
+   collectAnnotationFacets,
+   summarizeAnnotationHub,
+-  getHighlightColorHex,
++  getDrawnHighlightHex,
+   getHighlightColorLabel,
+   isDefaultHighlightColor,
+   removeBookNoteOverlays,
+@@ -69,6 +70,7 @@ const BooknoteView: React.FC<{
+   const iconSize16 = useResponsiveSize(16);
+   const { envConfig } = useEnv();
+   const { settings } = useSettingsStore();
++  const isDarkMode = useThemeStore((s) => s.isDarkMode);
+   const { setActiveBooknoteType, setBooknoteResults, isSearchBarVisible, setSearchBarVisible } =
+     useSidebarStore();
+   const config = useBookConfig(bookKey)!;
+@@ -580,7 +582,15 @@ const BooknoteView: React.FC<{
+                 >
+                   <span
+                     className='h-3.5 w-3.5 rounded-full'
+-                    style={{ backgroundColor: getHighlightColorHex(settings, color) ?? color }}
++                    style={{
++                      backgroundColor:
++                        getDrawnHighlightHex(
++                          settings,
++                          settings.globalViewSettings,
++                          isDarkMode,
++                          color,
++                        ) ?? color,
++                    }}
+                   />
+                 </button>
+               );
 diff --git a/apps/readest-app/src/app/reader/utils/annotatorUtil.ts b/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
-index 7e3fceb..d2e6039 100644
+index 7e3fceb..2d9cbc6 100644
 --- a/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
 +++ b/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
 @@ -1,5 +1,5 @@
  import { Overlayer } from 'foliate-js/overlayer.js';
 -import { HIGHLIGHT_COLOR_HEX } from '@/services/constants';
-+import { COLOR_EINK_HIGHLIGHTS, HIGHLIGHT_COLOR_HEX } from '@/services/constants';
++import { COLOR_EINK_GREEN, COLOR_EINK_HIGHLIGHTS, HIGHLIGHT_COLOR_HEX } from '@/services/constants';
  import {
    BookNote,
    BooknoteGroup,
-@@ -414,7 +414,12 @@ export function drawAnnotationOverlay(
+@@ -37,6 +37,37 @@ export const getHighlightColorHex = (
+   return customColors?.[color] ?? HIGHLIGHT_COLOR_HEX[color];
+ };
+ 
++/** Whether a `#rrggbb` color is a green, from lime to emerald, and not a gray. */
++export const isGreen = (hex: string): boolean => {
++  const n = /^#[0-9a-f]{6}$/i.test(hex) ? parseInt(hex.slice(1), 16) : 0;
++  const [r, g, b] = [n >> 16, (n >> 8) & 255, n & 255] as const;
++  const chroma = g - Math.min(r, b);
++  if (g <= Math.max(r, b) || chroma < 30) return false;
++  const hue = 120 + (60 * (b - r)) / chroma;
++  return hue >= 75 && hue <= 170;
++};
++
++/**
++ * The color a highlight is drawn in: `getHighlightColorHex`, but on the light pages of color e-ink
++ * one that shows well there: a stronger one for a default color, and for a tint in any green the
++ * one green that is not too dark (a line in it would be too pale to see). Only drawn so: the
++ * setting, which syncs to other devices, stays. So does any other color the reader picked, and a
++ * dark page, where light text sits on the tint.
++ */
++export const getDrawnHighlightHex = (
++  settings: SystemSettings,
++  viewSettings: Pick<ViewSettings, 'isEink' | 'isColorEink'> | undefined,
++  isDarkMode: boolean,
++  color?: HighlightColor,
++  style: HighlightStyle = 'highlight',
++): string | undefined => {
++  const chosen = getHighlightColorHex(settings, color);
++  const isLightColorEink = viewSettings?.isEink && viewSettings.isColorEink && !isDarkMode;
++  if (!isLightColorEink || !chosen) return chosen;
++  if (style === 'highlight' && isGreen(chosen)) return COLOR_EINK_GREEN;
++  return COLOR_EINK_HIGHLIGHTS[chosen.toLowerCase()] ?? chosen;
++};
++
+ /**
+  * Returns a user-defined label for the given color, or `undefined` when none is set.
+  * Callers that want to fall back to a translated default name should handle that in
+@@ -414,7 +445,7 @@ export function drawAnnotationOverlay(
    const { settings, viewSettings, isDarkMode, isMobile } = ctx;
    const isBwEink = viewSettings.isEink && !viewSettings.isColorEink;
    const { style, color, value } = annotation;
 -  const hexColor = getHighlightColorHex(settings, color);
-+  const chosen = getHighlightColorHex(settings, color);
-+  // Only drawn stronger: the setting, which syncs to other devices, stays. So does a color the
-+  // reader picked, and a dark page, where light text sits on the tint.
-+  const isLightColorEink = viewSettings.isEink && viewSettings.isColorEink && !isDarkMode;
-+  const hexColor =
-+    (isLightColorEink && chosen && COLOR_EINK_HIGHLIGHTS[chosen.toLowerCase()]) || chosen;
++  const hexColor = getDrawnHighlightHex(settings, viewSettings, isDarkMode, color, style);
    // Choose what to draw from the overlay's `value` (cfi vs NOTE_PREFIX+cfi),
    // not from `annotation.note`: a unified record (style + note) is added as
    // two overlays and must draw a highlight for the cfi overlay AND a bubble
@@ -138,10 +468,10 @@ index e2a5532..2b925b1 100644
      highlightOpacity,
      updateAppTheme,
 diff --git a/apps/readest-app/src/services/constants.ts b/apps/readest-app/src/services/constants.ts
-index 25cfb22..77ba89d 100644
+index 25cfb22..ab76405 100644
 --- a/apps/readest-app/src/services/constants.ts
 +++ b/apps/readest-app/src/services/constants.ts
-@@ -381,6 +381,18 @@ export const HIGHLIGHT_COLOR_HEX: Record<HighlightColor, string> = {
+@@ -381,6 +381,25 @@ export const HIGHLIGHT_COLOR_HEX: Record<HighlightColor, string> = {
    violet: '#a78bfa', // violet-400
  };
  
@@ -156,6 +486,13 @@ index 25cfb22..77ba89d 100644
 +  '#60a5fa': '#59a3ff',
 +  '#a78bfa': '#a000ff',
 +};
++
++/**
++ * What color e-ink draws for every green a highlight can have: the green of reMarkable's own
++ * highlighter. The screen mixes green from yellow and cyan dots, and any stronger one comes out a
++ * dark gray-green that the text is hard to read on.
++ */
++export const COLOR_EINK_GREEN = '#acff85';
 +
  export const READING_RULER_COLORS: Record<ReadingRulerColor, string> = {
    transparent: '#00000000',

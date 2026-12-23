@@ -30,10 +30,18 @@ index 0000000..12e45e8
 +  });
 +});
 diff --git a/apps/readest-app/src/app/library/components/BookshelfStream.tsx b/apps/readest-app/src/app/library/components/BookshelfStream.tsx
-index 392715d..1123641 100644
+index 392715d..a6b72fb 100644
 --- a/apps/readest-app/src/app/library/components/BookshelfStream.tsx
 +++ b/apps/readest-app/src/app/library/components/BookshelfStream.tsx
-@@ -336,6 +336,9 @@ const VirtuosoShelf = ({
+@@ -21,6 +21,7 @@ import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
+ import type { Book, BooksGroup } from '@/types/book';
+ import type { BookshelfDefinition } from '@/types/bookshelf';
+ import { bookshelfName } from '@/services/bookshelves/definitions';
++import { doneWithKeptScreen } from '@/utils/keptScreen';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { getDirFromUILanguage } from '@/utils/rtl';
+ import { useLibraryPagination } from '../hooks/useLibraryPagination';
+@@ -336,6 +337,9 @@ const VirtuosoShelf = ({
    const [restore] = useState(() => {
      const saved = scrollKey === undefined ? undefined : savedScrollStates.get(scrollKey);
      if (!saved) return {};
@@ -43,6 +51,65 @@ index 392715d..1123641 100644
      return saved.rowKeys === rowKeys
        ? { state: saved.state }
        : { scrollTop: saved.state.scrollTop };
+@@ -360,13 +364,37 @@ const VirtuosoShelf = ({
+   // none to wait for); a sort or search swaps the rows without a remount.
+   const [renderedRows, setRenderedRows] = useState<StreamRow[] | null>(null);
+   const showAction = renderedRows === rows || rows.length === 0;
++  // Back from a book, the shelf is worth seeing once it is where it was. Virtuoso hides the rows
++  // until it has scrolled there, which on Readest Lite it asks for before the rows are laid out: the
++  // shelf stayed at its top.
++  const shelf = useRef<HTMLDivElement>(null);
++  useLayoutEffect(() => {
++    if (!showAction || !window.__BLITZ_SCREEN) return;
++    let frame = 0;
++    let tries = 0;
++    const top = restore.scrollTop ?? restore.state?.scrollTop ?? 0;
++    const look = () => {
++      const row = shelf.current?.querySelector('[data-index]');
++      const scroller = shelf.current?.querySelector<HTMLElement>('[data-virtuoso-scroller]');
++      const hidden = !!row && getComputedStyle(row).visibility === 'hidden';
++      const short = !!scroller && scroller.scrollTop < top - 1;
++      if ((hidden || short) && tries++ < 10) {
++        if (short && !hidden) scroller.scrollTop = top;
++        frame = requestAnimationFrame(look);
++      } else {
++        doneWithKeptScreen();
++      }
++    };
++    look();
++    return () => cancelAnimationFrame(frame);
++  }, [showAction, restore]);
+   const context = useMemo(
+     () => ({ height: footerHeight, action: showAction ? importAction : undefined, scale }),
+     [footerHeight, importAction, showAction, scale],
+   );
+   return (
+     // Hide native scrollbars before the deferred overlay initializes.
+-    <div className='min-h-0 flex-1' data-overlayscrollbars-initialize=''>
++    <div ref={shelf} className='min-h-0 flex-1' data-overlayscrollbars-initialize=''>
+       <Virtuoso
+         ref={virtuoso}
+         restoreStateFrom={restore.state}
+diff --git a/apps/readest-app/src/app/library/hooks/useOpenBook.ts b/apps/readest-app/src/app/library/hooks/useOpenBook.ts
+index 22feeae..74ab291 100644
+--- a/apps/readest-app/src/app/library/hooks/useOpenBook.ts
++++ b/apps/readest-app/src/app/library/hooks/useOpenBook.ts
+@@ -6,6 +6,7 @@ import { useTranslation } from '@/hooks/useTranslation';
+ import { useAppRouter } from '@/hooks/useAppRouter';
+ import { hasFileSyncMirror, useMakeBookAvailable } from '@/hooks/useMakeBookAvailable';
+ import { eventDispatcher } from '@/utils/event';
++import { keepScreen } from '@/utils/keptScreen';
+ import { navigateToReader, showReaderWindow } from '@/utils/nav';
+ import { isAbsEbook, isAudiobook } from '@/utils/audiobook';
+ 
+@@ -83,6 +84,7 @@ export const useOpenBook = ({ setLoading, handleBookDownload }: UseOpenBookOptio
+         showReaderWindow(appService, [book.hash], queryParams);
+       } else {
+         setTimeout(() => {
++          keepScreen();
+           navigateToReader(router, [book.hash], queryParams);
+         }, 0);
+       }
 diff --git a/apps/readest-app/src/app/library/page.tsx b/apps/readest-app/src/app/library/page.tsx
 index 4e3775c..1b9f2bc 100644
 --- a/apps/readest-app/src/app/library/page.tsx
@@ -104,6 +171,42 @@ index 0d707b1..3b66cea 100644
    }
  };
  
+diff --git a/apps/readest-app/src/app/reader/components/ReaderContent.tsx b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+index 5c04c63..bb34958 100644
+--- a/apps/readest-app/src/app/reader/components/ReaderContent.tsx
++++ b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+@@ -21,6 +21,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
+ import { UnlistenFn } from '@tauri-apps/api/event';
+ import { hasUnsent, sendUnsent } from '@/services/unsentSync';
+ import { managesWifi, wakeWifi } from '@/services/wifi';
++import { doneWithKeptScreen, showKeptScreen } from '@/utils/keptScreen';
+ import { tauriHandleClose, tauriHandleOnCloseWindow } from '@/utils/window';
+ import { isTauriAppPlatform } from '@/services/environment';
+ import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
+@@ -312,6 +313,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     } catch (error) {
+       console.error('Failed to save on closing:', error);
+       if (windowGoneRef.current) return;
++      doneWithKeptScreen();
+       retrySaveRef.current ??= appService?.ask(
+         _('Your latest changes could not be saved. Try again before closing?'),
+       );
+@@ -505,6 +507,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+         }
+         await getCurrentWindow().close();
+       } else {
++        showKeptScreen();
+         await leaveToLibrary(async () => {
+           await closeBooks(true);
+           navigateBackToLibrary();
+@@ -527,6 +530,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     };
+     await runNotebookTransition([bookKey], async () => {
+       const isLastBook = bookKeys.every((key) => key === bookKey);
++      if (isLastBook) showKeptScreen();
+       // Without windows, closing the last book always returns to the library.
+       if (isLastBook && !appService?.hasWindow) {
+         await leaveToLibrary(async () => {
 diff --git a/apps/readest-app/src/components/AboutWindow.tsx b/apps/readest-app/src/components/AboutWindow.tsx
 index 0927cad..163898a 100644
 --- a/apps/readest-app/src/components/AboutWindow.tsx
@@ -171,3 +274,26 @@ index 0000000..6f2da85
 +  }
 +  return same ? current : kept;
 +};
+diff --git a/apps/readest-app/src/utils/keptScreen.ts b/apps/readest-app/src/utils/keptScreen.ts
+new file mode 100644
+index 0000000..8afbe3a
+--- /dev/null
++++ b/apps/readest-app/src/utils/keptScreen.ts
+@@ -0,0 +1,17 @@
++declare global {
++  interface Window {
++    /** Readest Lite's hold on the screen, where it has one (webview.rs). */
++    __BLITZ_SCREEN?: (what: 'keep' | 'show' | 'done') => void;
++  }
++}
++
++/**
++ * On a slow device the library takes seconds to build after a book closes. Readest Lite can keep the
++ * picture of the library that was on the screen when the book was opened, and show it at once when
++ * the book closes, until the library itself is drawn. Everywhere else these do nothing.
++ */
++export const keepScreen = () => window.__BLITZ_SCREEN?.('keep');
++/** Shows the kept picture, if there is one; the page goes on out of sight. */
++export const showKeptScreen = () => window.__BLITZ_SCREEN?.('show');
++/** The page itself is worth seeing again. */
++export const doneWithKeptScreen = () => window.__BLITZ_SCREEN?.('done');

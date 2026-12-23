@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes docs/test-results.md from the suite's results:
-    scripts/test-report.py 'Move, 0.1.4=tests/results/move.json' 'Paper Pro, 0.1.4=tests/results/paper-pro.json' 'reMarkable 1 and 2, 0.1.3=tests/results/rm1-rm2.json' > docs/test-results.md
+    scripts/test-report.py 'Move, 0.1.5=tests/results/move.json' 'Paper Pro, 0.1.5=tests/results/paper-pro.json' 'reMarkable 1 and 2, 0.1.3=tests/results/rm1-rm2.json' > docs/test-results.md
 with the version that each one was run on.
 Fails if a test has no description here, or a description has no test."""
 import json, sys
@@ -23,6 +23,7 @@ GROUPS = [
   'test_page_buttons': 'Page and arrow keys turn pages',
   'test_quick_turns_all_count': 'Quick taps in a row all count',
   'test_finger_hold_and_drag_selects': 'Hold and drag with a finger selects text',
+  'test_a_slow_drag_is_sent_once_more': 'After a slow drag over several lines, the selected area is sent to the screen once more, and only once',
   'test_pen_hold_and_drag_selects': 'Hold and drag with the pen selects text',
   'test_a_palm_under_the_pen_changes_nothing': 'A palm on the glass while using the pen changes nothing',
   'test_the_toolbar_at_the_top_edge_still_takes_taps': 'The toolbar at the top edge takes taps',
@@ -41,6 +42,8 @@ GROUPS = [
   'test_a_highlight_is_kept_and_synced': 'A highlight is kept and synced'}),
  ('test_3_reader', 'Reading and highlights', {
   'test_all_five_colours_show_and_survive_a_close_from_appload': 'All five highlight colors show at full strength, the text under them stays black, and they survive a close and a restart',
+  'test_a_green_picked_elsewhere_shows_in_the_same_one': 'A darker green from another device shows in the light green, and the saved color stays',
+  'test_the_list_shows_each_colour': "Each highlight in the list of annotations has a dot in its color",
   'test_without_colour_mode_highlights_are_black_and_white': 'With color off, highlights are black and white',
   'test_the_place_is_kept': 'The reading position is kept after a close and a restart',
   'test_two_columns_with_wider_margins': 'Two columns with wider margins',
@@ -56,6 +59,12 @@ GROUPS = [
   'test_a_long_book': 'A very long book opens and closes',
   'test_a_name_with_accents_spaces_and_cjk': 'File names with accents, spaces, and Chinese characters work',
   'test_broken_books_are_turned_away': 'Broken files are turned away, and the library stays whole'}),
+ ('test_9_closing', 'Closing a book', {
+  'test_the_library_shows_at_once': 'The library shows at once, and is then replaced by the new one',
+  'test_a_tap_before_the_library_is_ready': 'A tap on a book before the new library is ready opens that book',
+  'test_a_tap_where_another_book_is_by_then': 'A tap where the new library has another book opens nothing',
+  'test_a_scrolled_shelf': 'A library that was scrolled down stays where it was',
+  'test_a_save_that_fails_still_asks': 'When the book can\'t be saved, the question about it shows'}),
  ('test_8_by_hand', 'Setting up by touch alone', {
   'test_import_from_the_import_folder': 'Importing a book with the + button',
   'test_sign_in_by_typing_and_get_the_library': 'Signing in on the on-screen keyboard, and getting the library',

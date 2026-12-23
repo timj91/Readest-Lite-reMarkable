@@ -44,7 +44,15 @@ class Selecting(unittest.TestCase):
 
     def test_finger_hold_and_drag_selects(self):
         a = self.a; img = a.do(a.drag, *self.word, hold=1.2); a.shot('select-finger')
-        self.assertGreater(self.black(img), self.black(self.one) + .3); self.assertIsNotNone(S.find(img, (0x4a, 0xde, 0x80)))
+        self.assertGreater(self.black(img), self.black(self.one) + .3); self.assertIsNotNone(S.find(img, (0xac, 0xff, 0x85)))
+
+    def test_a_slow_drag_is_sent_once_more(self):
+        """The Paper Pro's screen dropped the update of a word now and then: it stayed white in the black."""
+        a = self.a; ys = S.lines(self.one); y = self.word[1]; i = ys.index(y); x0, x1 = self.word[0], self.word[2]
+        a.do(a.drag, x0, y, x1, ys[i + 3], hold=1.2, steps=25, pause=.08); a.shot('select-slowly'); u = a.updates
+        self.assertGreater(u[-1][0] - u[-2][0], .5); x, top, w, h = u[-1][1:]
+        self.assertLessEqual(x, S.W * .1); self.assertGreaterEqual(x + w, S.W * .9); self.assertLessEqual(top, y); self.assertGreaterEqual(top + h, ys[i + 3])
+        n = len(u); time.sleep(3); self.assertEqual(len(u), n, 'sent again and again')
 
     def test_pen_hold_and_drag_selects(self):
         a = self.a; img = a.do(a.drag, *self.word, hold=1.2, source=S.PEN); a.shot('select-pen')
