@@ -49,7 +49,7 @@ def seeded(n):
 def fresh(kind, name):
     """A private copy of a data folder for one test."""
     d = f'{S.OUT}/homes/{name}-{os.getpid()}'; shutil.rmtree(d, ignore_errors=True); os.makedirs(os.path.dirname(d), exist_ok=True)
-    if kind: shutil.copytree(f'{FIX}/home-{kind}', d)
+    if kind: shutil.copytree(f'{FIX}/home-{kind}', d, ignore=shutil.ignore_patterns('pid'))   # else run.sh stops whatever has that number now
     else: os.makedirs(d)
     return d
 

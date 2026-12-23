@@ -17,30 +17,57 @@ For a Mac or Linux terminal, or PowerShell on Windows.
 
 ## Install
 
-**1. Download** the file from [Releases](https://github.com/timj91/Readest-Lite-reMarkable/releases).
+On a Mac or Linux computer, with the tablet connected over USB:
 
-| Tablet | File |
+```sh
+curl -fLO https://github.com/timj91/Readest-Lite-reMarkable/releases/latest/download/install.sh
+sh install.sh
+```
+
+The script connects to the tablet and checks:
+
+| Check | Needed |
 | --- | --- |
-| Paper Pro, Move | `readest-lite-move.tar.gz` |
-| reMarkable 1, reMarkable 2 | `readest-lite-rm1-rm2.tar.gz` |
+| Tablet | Paper Pro, Paper Pro Move, reMarkable 1, or reMarkable 2 |
+| OS | 3.28 or 3.29 |
+| AppLoad | Installed, version 0.6.0, and running |
+| Free space | 500 MB |
+| Readest Lite | Not open |
 
-**2. Check the space.** 500 MB should be free, and AppLoad's folder should be listed.
+Each line reads `OK`, `UNSURE`, or `STOP`. With a `STOP`, nothing is installed. Otherwise the script asks, downloads the file for the tablet from the release, compares its checksum, copies it to the tablet, verifies every file there, and only then puts it in place.
+
+`sh install.sh --check` runs only the checks. `sh install.sh root@ADDRESS` uses another address than the USB one. A name from `~/.ssh/config` works too.
+
+Then open AppLoad on the tablet, tap **Reload**, and tap **Readest Lite**.
+
+## Install by hand
+
+For Windows, or without the script.
+
+**1. Check the tablet.** AppLoad's folder should be listed, and 500 MB should be free.
 
 ```sh
 ssh root@10.11.99.1 'df -h /home; ls /home/root/xovi/exthome/appload'
 ```
 
+**2. Download** the file from [Releases](https://github.com/timj91/Readest-Lite-reMarkable/releases). Its name should still end in `.tar.gz`. If Safari unpacked it, turn off **Open "safe" files after downloading** in Safari's settings, and download it again.
+
+| Tablet | File |
+| --- | --- |
+| Paper Pro, Paper Pro Move | `readest-lite-paper-pro.tar.gz` (works for both) |
+| reMarkable 1, reMarkable 2 | `readest-lite-rm1-rm2.tar.gz` |
+
 **3. Copy the app.** On the reMarkable 1 and 2, use the other file name.
 
 ```sh
-ssh root@10.11.99.1 'tar -xz -C /home/root/xovi/exthome/appload' < readest-lite-move.tar.gz
+ssh root@10.11.99.1 'tar -xz -C /home/root/xovi/exthome/appload' < readest-lite-paper-pro.tar.gz
 ```
 
 In PowerShell, `<` doesn't work. Copy the file, then unpack it:
 
 ```powershell
-scp -O readest-lite-move.tar.gz root@10.11.99.1:/home/root/
-ssh root@10.11.99.1 'tar -xzf /home/root/readest-lite-move.tar.gz -C /home/root/xovi/exthome/appload && rm /home/root/readest-lite-move.tar.gz'
+scp -O readest-lite-paper-pro.tar.gz root@10.11.99.1:/home/root/
+ssh root@10.11.99.1 'tar -xzf /home/root/readest-lite-paper-pro.tar.gz -C /home/root/xovi/exthome/appload && rm /home/root/readest-lite-paper-pro.tar.gz'
 ```
 
 **4. Verify the files.** Every line should end in `OK`.
@@ -49,19 +76,11 @@ ssh root@10.11.99.1 'tar -xzf /home/root/readest-lite-move.tar.gz -C /home/root/
 ssh root@10.11.99.1 'cd /home/root/xovi/exthome/appload/readest-lite && sha256sum -c SHA256SUMS'
 ```
 
-**5. Run the Wi-Fi check.** Wi-Fi switched off and flight mode look alike to an app. The check asks for each to be set, compares them, and saves the difference. Keep the cable connected.
-
-```sh
-ssh -t root@10.11.99.1 sh /home/root/xovi/exthome/appload/readest-lite/wifi-check.sh
-```
-
-Without this step, the app doesn't turn Wi-Fi on by itself. It asks when Sync is tapped.
-
-**6. Open the app.** In AppLoad, tap **Reload**, then **Readest Lite**.
+**5. Open the app.** In AppLoad, tap **Reload**, then **Readest Lite**.
 
 ## Update
 
-Close Readest Lite from AppLoad's bar, then repeat steps 3 and 4 with the new file. Books, settings, and highlights are kept.
+Close Readest Lite from AppLoad's bar, wait a minute, and install the new version the same way. Books, settings, and highlights are kept. Changes made to `run.sh` are not.
 
 ## Remove
 
@@ -103,6 +122,12 @@ Host move
   HostName 10.11.99.1
   User root
   HostKeyAlias move
+```
+
+**The app asks before it turns Wi-Fi on.** It couldn't tell flight mode from Wi-Fi switched off. The app knows the difference on OS 3.29. On another OS, this check finds it. It asks for each to be set, compares them, and saves the result. Keep the cable connected.
+
+```sh
+ssh -t root@10.11.99.1 sh /home/root/xovi/exthome/appload/readest-lite/wifi-check.sh
 ```
 
 **Text is too small or too large.** Change it in Settings, Font. To scale the whole interface, change `SCALE` near the top of `run.sh`.

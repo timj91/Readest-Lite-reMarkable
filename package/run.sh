@@ -24,9 +24,16 @@ export BLITZ_FONTS="$EXT/fonts" READEST_LITE_DOCUMENTS="$DATA/Import"
 export READEST_LITE_EINK=1 READEST_LITE_DEVICE=reMarkable
 
 # Wi-Fi: the app wakes it to sync, through the tablet's own network service, and puts it back.
-# READEST_LITE_NMCLI= (empty) leaves Wi-Fi alone. flight-sign is what wifi-check.sh found.
+# READEST_LITE_NMCLI= (empty) leaves Wi-Fi alone. flight-sign says what tells flight mode from Wi-Fi
+# switched off: a line in the tablet's own settings, as wifi-check.sh found it on OS 3.29. The line
+# isn't there before flight mode was first used, so another OS counts only once it is. What
+# wifi-check.sh saved on this tablet goes first. With neither, the app asks before it turns Wi-Fi on.
 NMCLI=$(command -v nmcli)
-export READEST_LITE_NMCLI="${READEST_LITE_NMCLI-$NMCLI}" READEST_LITE_FLIGHT_SIGN="$DATA/flight-sign"
+SIGN=$DATA/flight-sign
+if [ ! -s "$SIGN" ] && { grep -q '^IMG_VERSION="*3\.29\.' /etc/os-release || grep -q '^AirplaneMode=' /home/root/.config/remarkable/xochitl.conf; } 2>/dev/null; then
+	SIGN=$EXT/flight-sign
+fi
+export READEST_LITE_NMCLI="${READEST_LITE_NMCLI-$NMCLI}" READEST_LITE_FLIGHT_SIGN="$SIGN"
 
 # The last run may still be sending its last page: it stops on being told again.
 OLD=$(cat "$DATA/tmp/pid" 2>/dev/null)

@@ -1,11 +1,11 @@
 #!/bin/sh
 # Puts a built program and package/ together:
-#   scripts/package.sh arm64     dist/readest-lite-move.tar.gz
+#   scripts/package.sh arm64     dist/readest-lite-paper-pro.tar.gz
 #   scripts/package.sh arm32     dist/readest-lite-rm1-rm2.tar.gz
 set -e
 cd "$(dirname "$0")/.."
 case $1 in
-arm64) T=aarch64-unknown-linux-musl NAME=move ;;
+arm64) T=aarch64-unknown-linux-musl NAME=paper-pro ;;
 arm32) T=armv7-unknown-linux-musleabihf NAME=rm1-rm2 ;;
 *) echo "arm64 or arm32?"; exit 1 ;;
 esac

@@ -28,8 +28,8 @@ The first build for each processor takes 15 to 30 minutes. The packages are writ
 | Folder | Contents |
 | --- | --- |
 | `patches/` | The changes to Readest |
-| `package/` | The start script, Wi-Fi check, icon, and fonts that go in the download |
-| `scripts/` | Fetching, building, packaging, and the library copy script |
+| `package/` | The start script, icon, fonts, and Wi-Fi check that go in the download |
+| `scripts/` | The install script, the library copy script, and what fetches, builds, and packages |
 | `tests/` | The test suite, its latest results, and the planted faults |
 | `docs/` | Documentation |
 
@@ -52,6 +52,6 @@ cd readest && git diff > my-change.patch
 
 ## Publishing a release
 
-1. Build, test, and package both versions, and run `scripts/source-archive.sh`.
+1. Set `VERSION` in `scripts/install.sh`. Build, test, and package both versions, and run `scripts/source-archive.sh`.
 2. `scripts/stage-release.sh VERSION NOTES.md` puts the files on a temporary branch, `release-files-VERSION`.
 3. `scripts/publish-release.sh VERSION` creates the release from that branch, downloads it again, and compares the checksums. It needs a GitHub login that may write to the repository, and runs on a Mac or Linux.

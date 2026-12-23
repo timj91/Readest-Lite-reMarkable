@@ -1,6 +1,7 @@
 #!/bin/sh
 # Finds out how this tablet shows flight mode, so that Readest Lite can turn Wi-Fi on when it is
-# merely switched off and never while flight mode is on. Run it once over the USB cable:
+# merely switched off and never while flight mode is on. The app knows this for OS 3.29. On another
+# OS, if the app asks before every sync, run it once over the USB cable:
 #   sh wifi-check.sh
 # It changes nothing on the tablet but $DATA/flight-sign, and it prints no passwords: it only looks
 # at settings that are on or off and have to do with radios.

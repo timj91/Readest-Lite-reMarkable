@@ -21,9 +21,9 @@ own network and `/tmp`, so nothing reaches Readest's servers. Expect about 20 mi
 | `test_6_package` | The folders that go on the tablet, for both processors |
 | `test_7_sync` | Place, highlights and deletions both ways, offline, conflicts, failing server, 461-book account |
 | `test_8_by_hand` | Import and sign-in by touch, a wrong password |
+| `test_9_install` | `install.sh`: every check, and that it installs only when all is well |
 | `test_9_pages` | The page number changes with every turn |
 | `test_9_settings` | The scrollbar in Settings stays |
-| `test_9_sideload` | `library-to-tablet.py`: a whole library copied over, then signing in |
 | `test_9_size` | The page, touch, pen and columns measured on the picture, the same on every screen |
 | `test_9_wifi` | Every sync with Wi-Fi off, asleep, slow, dropping, without a network, in flight mode; page turns never turn it on; `wifi-check.sh` |
 

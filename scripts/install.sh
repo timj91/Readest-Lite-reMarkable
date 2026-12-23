@@ -1,0 +1,133 @@
+#!/bin/sh
+# Checks a reMarkable, then installs Readest Lite on it. Runs on a Mac or Linux computer:
+#   sh install.sh                 checks, asks, then installs or updates
+#   sh install.sh --check         checks only
+#   sh install.sh root@ADDRESS    another address than the USB one
+# It takes the download from the folder it's in, or else from GitHub. Nothing on the tablet changes
+# before the question, and books, settings, and highlights are kept.
+VERSION=0.1.1
+SITE=${INSTALL_SITE:-https://github.com/timj91/Readest-Lite-reMarkable/releases/download/v$VERSION}
+APPS=/home/root/xovi/exthome/appload
+NEEDS_APPLOAD=0.6.0
+
+TABLET=root@10.11.99.1 CHECK=
+for a; do
+	case $a in
+	--check) CHECK=1 ;;
+	-*) sed -n '2,7s/^# //p' "$0"; exit 2 ;;
+	*) TABLET=$a ;;
+	esac
+done
+HERE=$(cd "$(dirname "$0")" && pwd)
+T=$(mktemp -d) || exit 1
+# one connection for everything, so that a password is asked for once
+tablet() { ${INSTALL_SSH:-ssh} -o ControlMaster=auto -o ControlPath="$T/ssh" -o ControlPersist=60 -o ConnectTimeout=10 "$TABLET" "$@"; }
+trap 'if [ -S "$T/ssh" ]; then ${INSTALL_SSH:-ssh} -o ControlPath="$T/ssh" -O exit "$TABLET" 2>/dev/null; fi; rm -rf "$T"' EXIT
+trap 'exit 1' INT TERM
+sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
+
+BAD=0 UNSURE=0
+good() { printf '  OK       %s\n' "$1"; }
+bad() { printf '  STOP     %s\n           %s\n' "$1" "$2"; BAD=$((BAD + 1)); }
+unsure() { printf '  UNSURE   %s\n           %s\n' "$1" "$2"; UNSURE=$((UNSURE + 1)); }
+
+echo "Checking the tablet at $TABLET. Its password is under Settings, General, Help, Copyrights and licenses."
+tablet '
+	echo "kernel=$(tr -d "\000" < /sys/devices/soc0/machine)"
+	echo "os=$(sed -n "s/^\(IMG_VERSION\|REMARKABLE_RELEASE_VERSION\)=//p" /etc/os-release /usr/share/remarkable/update.conf 2>/dev/null | tr -d "\"" | head -n 1)"
+	[ -d /home/root/xovi ] && echo xovi=1
+	so=/home/root/xovi/extensions.d/appload.so
+	[ -f $so ] && echo "appload=$(sha256sum $so | cut -d " " -f 1)"
+	echo "vellum=$(awk "/^P:/ { p = \$0 } /^V:/ && p == \"P:appload\" { print substr(\$0, 3) }" /home/root/.vellum/lib/apk/db/installed 2>/dev/null)"
+	[ -d /home/root/xovi/exthome/appload ] && echo folder=1
+	for p in $(pidof xochitl); do grep -q appload.so /proc/$p/maps && echo loaded=1; done
+	echo "free=$(df -k /home | awk "END { print \$(NF - 2) }")"
+	[ -e /home/root/xovi/exthome/appload/readest-lite/readest-lite ] && echo installed=1
+	pidof readest-lite > /dev/null && echo running=1
+	echo end=1
+' < /dev/null > "$T/found" || true
+is() { sed -n "s/^$1=//p" "$T/found" | head -n 1; }
+
+if [ -z "$(is end)" ]; then
+	echo
+	echo "The tablet didn't answer. Check that:"
+	echo "  - it's awake, unlocked, and connected over USB"
+	echo "  - developer mode is on (Paper Pro and Move)"
+	echo "  - no VPN is on: many VPNs block the USB address"
+	echo "  - 'ssh $TABLET' works by itself"
+	exit 1
+fi
+
+echo
+FILE=readest-lite-paper-pro.tar.gz
+case $(is kernel | tr '[:lower:]' '[:upper:]') in
+*FERRARI*) good "Tablet: reMarkable Paper Pro" ;;
+*CHIAPPA*) good "Tablet: reMarkable Paper Pro Move" ;;
+*"REMARKABLE 2"*) good "Tablet: reMarkable 2"; FILE=readest-lite-rm1-rm2.tar.gz ;;
+*"REMARKABLE 1"* | *"REMARKABLE PROTOTYPE"*) good "Tablet: reMarkable 1"; FILE=readest-lite-rm1-rm2.tar.gz ;;
+*) bad "Tablet: not one this app knows ($(is kernel))" "It supports the Paper Pro, the Paper Pro Move, and the reMarkable 1 and 2." ;;
+esac
+
+OS=$(is os)
+case $OS in
+3.28 | 3.28.* | 3.29 | 3.29.*) good "OS: $OS" ;;
+"") unsure "OS: the version wasn't found" "AppLoad $NEEDS_APPLOAD is made for OS 3.28 and 3.29." ;;
+*) unsure "OS: $OS" "AppLoad $NEEDS_APPLOAD is made for OS 3.28 and 3.29. This app wasn't tested on others." ;;
+esac
+
+GET="Install it with reManager (https://github.com/rmitchellscott/reManager) or Vellum (https://github.com/vellum-dev/vellum-cli)."
+HAS=$(is vellum); HAS=${HAS%-r*}
+case $(is appload) in   # AppLoad 0.6.0's own files, for 64-bit and 32-bit tablets
+5b2dd6c066da6932d88a1d62be1068ca5ba751f481636dd51f727221db62e3ad | 28082cb18c5ca26740d15babc7334388866394004040a659613a0640047cb551) HAS=0.6.0 ;;
+esac
+if [ -z "$(is xovi)" ]; then
+	bad "XOVI and AppLoad: not installed" "$GET"
+elif [ -z "$(is appload)" ]; then
+	bad "AppLoad: not installed" "$GET"
+else
+	OLDEST=$(printf '%s\n%s\n' "$NEEDS_APPLOAD" "$HAS" | sort -t . -k 1,1n -k 2,2n -k 3,3n | head -n 1)
+	if [ -z "$HAS" ]; then
+		unsure "AppLoad: installed, but the version wasn't found" "This app needs $NEEDS_APPLOAD."
+	elif [ "$HAS" = "$NEEDS_APPLOAD" ]; then
+		good "AppLoad: $HAS"
+	elif [ "$OLDEST" = "$HAS" ]; then
+		bad "AppLoad: $HAS, and this app needs $NEEDS_APPLOAD" "Update it with reManager or Vellum."
+	else
+		unsure "AppLoad: $HAS" "It's newer than $NEEDS_APPLOAD, the version this app was tested with."
+	fi
+	[ -n "$(is folder)" ] || bad "AppLoad's folder is missing" "Open AppLoad once on the tablet, then run this again."
+	[ -n "$(is loaded)" ] || unsure "AppLoad isn't running" "Installing works, but start XOVI before you look for the app. A restart of the tablet can stop it."
+fi
+
+FREE=$(is free)
+if [ "${FREE:-0}" -ge 512000 ]; then good "Free space: $((FREE / 1024)) MB"; else bad "Free space: $((${FREE:-0} / 1024)) MB" "500 MB are needed."; fi
+[ -z "$(is running)" ] || bad "Readest Lite is open" "Close it from AppLoad's bar, wait a minute, then run this again."
+
+echo
+if [ $BAD -gt 0 ]; then echo "Nothing was installed. Fix what says STOP, then run this again."; exit 1; fi
+[ -z "$CHECK" ] || { echo "The tablet is ready. Nothing was installed."; exit 0; }
+
+if [ -n "$(is installed)" ]; then printf 'Replace the installed Readest Lite with %s? Your books and settings stay. [y/N] ' "$VERSION"; else printf 'Install Readest Lite %s? [y/N] ' "$VERSION"; fi
+read -r yes
+case $yes in [yY]*) ;; *) echo "Nothing was installed."; exit 0 ;; esac
+
+if [ -f "$HERE/$FILE" ] && [ -f "$HERE/SHA256SUMS" ]; then
+	cp "$HERE/$FILE" "$HERE/SHA256SUMS" "$T/"
+else
+	echo "Downloading $FILE"
+	curl -fL --progress-bar -o "$T/$FILE" "$SITE/$FILE" && curl -fsSL -o "$T/SHA256SUMS" "$SITE/SHA256SUMS" ||
+		{ echo "The download failed. Nothing was installed."; exit 1; }
+fi
+[ "$(sum "$T/$FILE")" = "$(awk -v f="$FILE" '$2 == f { print $1 }' "$T/SHA256SUMS")" ] ||
+	{ echo "The download is damaged: its checksum is wrong. Nothing was installed."; exit 1; }
+
+echo "Copying it to the tablet"
+# into a folder beside AppLoad's, checked there, and only then put in place
+tablet "rm -rf /home/root/readest-lite.install && mkdir /home/root/readest-lite.install && tar -xz -C /home/root/readest-lite.install" < "$T/$FILE" &&
+	tablet "cd /home/root/readest-lite.install/readest-lite && sha256sum -c SHA256SUMS > /dev/null && rm -rf $APPS/readest-lite && mv /home/root/readest-lite.install/readest-lite $APPS/ && rmdir /home/root/readest-lite.install && echo done" < /dev/null > "$T/end"
+if [ "$(cat "$T/end" 2>/dev/null)" != done ]; then
+	tablet "rm -rf /home/root/readest-lite.install" < /dev/null
+	echo "The copy didn't finish. Run this again."
+	exit 1
+fi
+echo "Installed. On the tablet, open AppLoad, tap Reload, then Readest Lite."

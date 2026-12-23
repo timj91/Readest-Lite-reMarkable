@@ -11,6 +11,7 @@
 
 ## Known behavior
 
+- On OS versions other than 3.29, the app may ask before it turns Wi-Fi on. See [troubleshooting](install.md#troubleshooting).
 - Nothing syncs while the tablet sleeps. Sync resumes on wake.
 - After the app is closed from AppLoad's bar, it can keep running for up to a minute to send the last changes.
 - reMarkable's own sync may start when Wi-Fi comes on, and be interrupted when it goes off.

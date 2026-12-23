@@ -12,11 +12,17 @@ The suite runs the released program on a Linux computer, in an emulator of the t
 
 Each test operates the app through its interface, then checks the picture on the screen, the saved files, and what reached the server.
 
-There are 103 tests. **[Results for each test](test-results.md)**
+There are 104 tests. **[Results for each test](test-results.md)**
 
-In the Paper Pro run, one test, a book download that is cut off and retried, failed once while the computer was under heavy load. It then passed 16 times in a row. The cause was not found.
+Version 0.1.1 has the same program as 0.1.0. The tests for starting, closing, Wi-Fi, installing, and the package were run on the new version. The others are from 0.1.0.
 
-In the reMarkable 1 and 2 run, four tests failed at first because the tests assumed the Move's screen. The tests were corrected, and the app wasn't changed. All five are marked "second run" in the results.
+Some tests failed at first and passed when run again:
+
+- **0.1.0, Paper Pro:** a book download that is cut off and retried failed once while the computer was under heavy load. It then passed 16 times in a row, and passed in the 0.1.1 run. The cause was not found.
+- **0.1.0, reMarkable 1 and 2:** three tests assumed the Move's screen: selecting with the finger, selecting with the pen, and a full disk. The tests were corrected, and the app wasn't changed.
+- **0.1.1, Move:** the new flight mode test failed because another test running at the same time stopped its app. The suite was corrected, and the test then passed three times out of three.
+
+The results mark a test "second run" when its latest result came from a second run.
 
 ## Checking the suite
 
@@ -51,7 +57,6 @@ Checked by hand on a reMarkable Paper Pro Move with OS 3.29:
 | Two columns, sleep and wake, close and reopen | Passed |
 | Sync in both directions, with a test account | Passed |
 | Flight mode respected, changes kept | Passed |
-| Whole library copied from a Mac, then signed in | Passed |
 | Reading position synced to an iPhone | Passed |
 | Wi-Fi off, asleep, and out of range | Not yet checked |
 | Battery use over a week | Not yet checked |
@@ -76,7 +81,7 @@ Requires Linux, root (each test gets its own network and `/tmp`), QEMU, Node, Xv
 ```sh
 git clone https://github.com/asivery/rm-appload
 cd tests
-sudo APPLOAD_SRC=../rm-appload python3 run.py --app ../dist/move/readest-lite --out ~/lite-tests
+sudo APPLOAD_SRC=../rm-appload python3 run.py --app ../dist/paper-pro/readest-lite --out ~/lite-tests
 ```
 
 One run takes about 20 minutes. For the Paper Pro, add `--model 'Paper Pro'`. For the reMarkable 1 and 2, add `--model 'reMarkable 2'`, use `../dist/rm1-rm2/readest-lite`, and install `g++-arm-linux-gnueabihf`. `-k sync` runs only the tests with "sync" in their name.

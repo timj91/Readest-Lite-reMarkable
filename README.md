@@ -52,34 +52,23 @@ This port will follow Readest as it gains features. [`READEST_VERSION`](READEST_
 
 ## Install
 
-1. Download the file for the tablet from [Releases](https://github.com/timj91/Readest-Lite-reMarkable/releases).
-2. Open a terminal in the download folder and run one of these:
+On a Mac or Linux computer, with the tablet connected over USB, open a terminal and run:
 
-   ```sh
-   # Paper Pro and Move
-   ssh root@10.11.99.1 'tar -xz -C /home/root/xovi/exthome/appload' < readest-lite-move.tar.gz
-   ```
+```sh
+curl -fLO https://github.com/timj91/Readest-Lite-reMarkable/releases/latest/download/install.sh
+sh install.sh
+```
 
-   ```sh
-   # reMarkable 1 and 2
-   ssh root@10.11.99.1 'tar -xz -C /home/root/xovi/exthome/appload' < readest-lite-rm1-rm2.tar.gz
-   ```
+The script first checks the tablet: model, OS version, AppLoad and its version, and free space. It stops if something is missing or too old, and says how to fix it. Then it asks, downloads the right file, installs it, and verifies it. To run only the checks, use `sh install.sh --check`.
 
-3. Run the Wi-Fi check. It records how the tablet reports flight mode, which the app needs before it can turn Wi-Fi on by itself:
+When it's done, open AppLoad on the tablet, tap **Reload**, then **Readest Lite**.
 
-   ```sh
-   ssh -t root@10.11.99.1 sh /home/root/xovi/exthome/appload/readest-lite/wifi-check.sh
-   ```
-
-4. In AppLoad, tap **Reload**, then **Readest Lite**.
-
-The [install guide](docs/install.md) covers Windows, verifying the files, updating, removing, and troubleshooting.
+To install by hand, or from Windows, use the files on the [Releases](https://github.com/timj91/Readest-Lite-reMarkable/releases) page: `readest-lite-paper-pro.tar.gz` works for both the Paper Pro and the Move, and `readest-lite-rm1-rm2.tar.gz` is for the reMarkable 1 and 2. The [install guide](docs/install.md) has the steps, and covers updating, removing, and troubleshooting.
 
 ## Documentation
 
 - [Install, update, and remove](docs/install.md)
 - [Usage](docs/using.md)
-- [Copy a library from a Mac](docs/library.md)
 - [Known gaps](docs/known-gaps.md)
 - [How it works](docs/how-it-works.md)
 - [Building](docs/building.md)

@@ -15,6 +15,6 @@ python3 "$HERE/plant.py" --list | while read -r name test kind; do
 	{ [ "$kind" = rust ] || "$COPY/repo/scripts/build-frontend.sh"; "$COPY/repo/scripts/build-app.sh" arm64 && "$COPY/repo/scripts/package.sh" arm64; } > "$COPY/$name.log" 2>&1 < /dev/null ||
 		{ echo "$name: DID NOT BUILD, see $COPY/$name.log" | tee -a "$R"; continue; }
 	mkdir -p "$COPY/out-$name"; [ -e "$COPY/out-$name/fixtures" ] || cp -a "$OUT/fixtures" "$COPY/out-$name/"
-	got=$(python3 -W ignore "$HERE/../run.py" --model "$MODEL" --app "$COPY/repo/dist/move/readest-lite" --out "$COPY/out-$name" --jobs 1 -k "$test" < /dev/null | grep -E '^(pass|FAIL)' | awk '{print $1, $3}')
+	got=$(python3 -W ignore "$HERE/../run.py" --model "$MODEL" --app "$COPY/repo/dist/paper-pro/readest-lite" --out "$COPY/out-$name" --jobs 1 -k "$test" < /dev/null | grep -E '^(pass|FAIL)' | awk '{print $1, $3}')
 	case $got in *FAIL*) echo "$name: noticed by ${got##* }" ;; *) echo "$name: MISSED ($got)" ;; esac | tee -a "$R"
 done

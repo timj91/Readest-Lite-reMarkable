@@ -229,6 +229,17 @@ class NoConnection(Base):
             sync_by_hand(a); time.sleep(2); a.settle(need=0, quiet=2); a.shot('wifi-ask'); self.assertEqual(self.w.did(), [])
             yes(a); self.assertSent(); self.w.wait_off(); self.assertEqual(self.w.did(), ['on', 'off']); a.term(75)
 
+    def test_the_tablets_own_flight_mode_is_known_without_the_check(self):
+        subprocess.run(['mount', '-t', 'tmpfs', 'tmpfs', '/home'], check=True); open('/tmp/os', 'w').write('IMG_VERSION="3.29.0.148"\n'); subprocess.run(['mount', '--bind', '/tmp/os', '/etc/os-release'], check=True)
+        self.start(dict(on=False, sign='tablet')); self.assertFalse(os.path.exists(self.d + '/flight-sign'))
+        with self.app() as a: self.quiet(a, 'opening'); a.term(75)
+        self.w.wait_off(); before = self.w.did(); self.assertEqual(before[:2], ['on', 'off']); self.w.owner(False, flight=True)
+        with self.app() as a:
+            a.settle(need=3, quiet=3); highlight(a, 700, 'green'); time.sleep(8); sync_by_hand(a); time.sleep(6); self.assertEqual(self.w.did(), before, 'it touched Wi-Fi in flight mode')
+            self.w.owner(False); self.c.wait(lambda c: live(c) == ['green'], 40); self.w.wait_off(); a.term(75)
+        open('/tmp/os', 'w').write('IMG_VERSION="3.28.0.172"\n'); self.w.owner(False, flight=True); before = self.w.did()   # another OS, once the line is there
+        with self.app() as a: a.settle(need=3, quiet=3); time.sleep(6); self.assertEqual(self.w.did(), before); self.w.owner(False); self.w.wait(lambda w: len(w.did()) > len(before), 40); self.w.wait_off(); a.term(75)
+
     def test_an_expired_session_offline_stays_signed_in(self):
         self.start(dict(on=False, flight=True)); env = self.c.env(); p = env['BLITZ_TAURI_INIT']; js = open(p).read()
         js = re.sub(r'(\\*"expires_at\\*": )\d+', r'\g<1>1700000000', js); open(p, 'w').write(js); self.assertIn('1700000000', js)

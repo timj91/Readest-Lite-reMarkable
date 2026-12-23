@@ -4,11 +4,11 @@ Every test, with its result in the last full run, in an emulator. See [Testing](
 
 | Screen | Passed | Failed | Skipped |
 | --- | --- | --- | --- |
-| Move | 103 of 103 | 0 | 0 |
-| Paper Pro | 103 of 103 | 0 | 0 |
-| reMarkable 1 and 2 | 103 of 103 | 0 | 0 |
+| Move | 104 of 104 | 0 | 0 |
+| Paper Pro | 104 of 104 | 0 | 0 |
+| reMarkable 1 and 2 | 104 of 104 | 0 | 0 |
 
-"Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#the-suite).
+"Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#automated-suite).
 
 This page is written by [`scripts/test-report.py`](../scripts/test-report.py) from the suite's own output in [`tests/results`](../tests/results).
 
@@ -137,14 +137,14 @@ Source: [`tests/test_8_by_hand.py`](../tests/test_8_by_hand.py)
 
 Source: [`tests/test_7_sync.py`](../tests/test_7_sync.py)
 
-## Copying a whole library from a Mac
+## The install script
 
 | Test | Move | Paper Pro | reMarkable 1 and 2 |
 | --- | --- | --- | --- |
-| 462 books and a highlight arrive whole, nothing changes on the Mac, and signing in downloads nothing and leaves the account as it was | Passed | Passed | Passed, second run |
-| It stops, and leaves the tablet as it was, when the tablet can't be reached, the connection breaks, a file arrives damaged, the app isn't installed or is open, or there is no library | Passed | Passed | Passed |
+| It recognizes the tablet, the OS, AppLoad and its version, and an open app, and stops without a change when something is wrong | Passed | Passed | Passed |
+| It installs and updates, refuses a damaged download, and leaves the library and other apps alone | Passed | Passed | Passed |
 
-Source: [`tests/test_9_sideload.py`](../tests/test_9_sideload.py)
+Source: [`tests/test_9_install.py`](../tests/test_9_install.py)
 
 ## Wi-Fi
 
@@ -167,11 +167,12 @@ Source: [`tests/test_9_sideload.py`](../tests/test_9_sideload.py)
 | The tablet goes to sleep in the middle of a sync | Passed | Passed | Passed |
 | The tablet sleeps and wakes with the app open | Passed | Passed | Passed |
 | The connection drops in the middle of sending | Passed | Passed | Passed |
-| The connection drops during a download | Passed | Passed, second run | Passed |
+| The connection drops during a download | Passed | Passed | Passed |
 | With no network in reach, it says so in full and gives up | Passed | Passed | Passed |
 | Flight mode is never touched, and the message about it shows in full | Passed | Passed | Passed |
 | When flight mode ends, an open library syncs by itself | Passed | Passed | Passed |
 | When flight mode ends, an open book syncs by itself | Passed | Passed | Passed |
+| The tablet's own flight mode setting is recognized without the flight mode check | Passed, second run | Passed | Passed |
 | If it can't tell flight mode from Wi-Fi off, it asks first | Passed | Passed | Passed |
 | Being offline for long doesn't sign the user out | Passed | Passed | Passed |
 | The flight mode check finds the setting that tells them apart | Passed | Passed | Passed |
@@ -190,7 +191,7 @@ Source: [`tests/test_9_wifi.py`](../tests/test_9_wifi.py)
 | Killed in the middle of things, it loses nothing that was saved | Passed | Passed | Passed |
 | The tablet's own interface restarts under it | Passed | Passed | Passed |
 | The tablet sleeps and wakes | Passed | Passed | Passed |
-| A full disk | Passed | Passed | Passed, second run |
+| A full disk | Passed | Passed | Passed |
 | Damaged settings and library files | Passed | Passed | Passed |
 | Started without AppLoad, it says so and quits | Passed | Passed | Passed |
 | AppLoad is gone | Passed | Passed | Passed |

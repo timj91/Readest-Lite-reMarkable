@@ -19,8 +19,9 @@ esac
 
 class Wifi:
     """`up`: connected at the start; `on`: switched on; `join`: seconds to join a network, None
-    for never; `sign`: whether wifi-check.sh found how to tell flight mode apart."""
-    PORT = 8011
+    for never; `sign`: whether wifi-check.sh found how to tell flight mode apart, or 'tablet'
+    for a tablet's own settings, which run.sh knows."""
+    PORT, SETTINGS = 8011, '/home/root/.config/remarkable/xochitl.conf'
     def __init__(self, cloud, up=True, on=True, join=1.5, sign=True, flight=False):
         self.dir = f'{S.OUT}/homes/wifi-{cloud.name}-{os.getpid()}'; shutil.rmtree(self.dir, ignore_errors=True); os.makedirs(self.dir)
         self.to, self.join, self.sign, self.cut, self.conns, self.srv, self.joined, self.carried = cloud.PORT, join, sign, None, set(), None, None, 0
@@ -33,6 +34,9 @@ class Wifi:
     # --- the owner and the air
     def owner(self, on, flight=False):
         self._put('conf', f'[General]\nwifion={str(on).lower()}\nflightmode={str(flight).lower()}\n'); self._put('radio', 'enabled\n' if on else 'disabled\n')
+        if self.sign == 'tablet':   # as the tablet keeps it: no line before its first flight
+            os.makedirs(os.path.dirname(self.SETTINGS), exist_ok=True); self.flown = flight or getattr(self, 'flown', False)
+            open(self.SETTINGS, 'w').write('[General]\n' + (f'AirplaneMode={str(flight).lower()}\n' if self.flown else '') + f'wifion={str(on).lower()}\n')
     def lose(self): self._link(False); self._state(30)
 
     def _put(self, name, text): open(f'{self.dir}/{name}.new', 'w').write(text); os.rename(f'{self.dir}/{name}.new', f'{self.dir}/{name}')
@@ -89,7 +93,7 @@ class Wifi:
     # --- for the tests
     def env(self, data):
         """What the app gets, and what wifi-check.sh left in its data folder."""
-        if self.sign: open(f'{data}/flight-sign', 'w').write(f'conf\t{self.dir}/conf\tflightmode=true\n')
+        if self.sign is True: open(f'{data}/flight-sign', 'w').write(f'conf\t{self.dir}/conf\tflightmode=true\n')
         return {'READEST_LITE_NMCLI': f'{self.dir}/nmcli'}
     def wait(self, what, timeout=30, why=''):
         t = time.time()

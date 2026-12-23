@@ -70,9 +70,9 @@ GROUPS = [
   'test_a_book_from_the_mac_downloads_and_opens': 'A book added on another device downloads and opens',
   'test_signing_in_an_empty_tablet_leaves_a_461_book_library_whole': 'Signing in on an empty tablet leaves a 461-book library whole',
   'test_closing_during_the_first_listing_loses_no_books': 'Closing the app while the library is still loading loses no books'}),
- ('test_9_sideload', 'Copying a whole library from a Mac', {
-  'test_461_books_and_highlights_arrive_and_signing_in_downloads_nothing': '462 books and a highlight arrive whole, nothing changes on the Mac, and signing in downloads nothing and leaves the account as it was',
-  'test_it_stops_before_it_can_do_harm': "It stops, and leaves the tablet as it was, when the tablet can't be reached, the connection breaks, a file arrives damaged, the app isn't installed or is open, or there is no library"}),
+ ('test_9_install', 'The install script', {
+  'test_it_stops_when_the_tablet_is_not_ready': 'It recognizes the tablet, the OS, AppLoad and its version, and an open app, and stops without a change when something is wrong',
+  'test_it_installs_and_updates': 'It installs and updates, refuses a damaged download, and leaves the library and other apps alone'}),
  ('test_9_wifi', 'Wi-Fi', {
   'test_opening_a_book_turns_it_on_syncs_and_turns_it_off': 'Opening a book turns Wi-Fi on, syncs, and turns it off',
   'test_page_turns_never_turn_it_on_and_the_place_goes_with_closing': 'Page turns never turn it on, and closing the book sends the place',
@@ -96,6 +96,7 @@ GROUPS = [
   'test_flight_mode_is_never_touched': 'Flight mode is never touched, and the message about it shows in full',
   'test_the_end_of_flight_mode_syncs_an_open_library': 'When flight mode ends, an open library syncs by itself',
   'test_the_end_of_flight_mode_syncs_an_open_book': 'When flight mode ends, an open book syncs by itself',
+  'test_the_tablets_own_flight_mode_is_known_without_the_check': "The tablet's own flight mode setting is recognized without the flight mode check",
   'test_off_that_may_be_flight_mode_waits_for_a_yes': "If it can't tell flight mode from Wi-Fi off, it asks first",
   'test_an_expired_session_offline_stays_signed_in': 'Being offline for long doesn\'t sign the user out',
   'test_finds_a_setting': 'The flight mode check finds the setting that tells them apart',
@@ -136,7 +137,7 @@ print('# Test results\n')
 print('Every test, with its result in the last full run, in an emulator. See [Testing](testing.md) for the method and its limits.\n')
 print('| Screen | Passed | Failed | Skipped |\n| --- | --- | --- | --- |')
 for m, _ in runs: t = tally[m]; print(f"| {m} | {t['pass']} of {total} | {t['FAIL']} | {t['skip']} |")
-print('\n"Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#the-suite).') if any('second run' in v[1] for g in got.values() for v in g.values()) else None
+print('\n"Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#automated-suite).') if any('second run' in v[1] for g in got.values() for v in g.values()) else None
 print('\nThis page is written by [`scripts/test-report.py`](../scripts/test-report.py) from the suite\'s own output in [`tests/results`](../tests/results).')
 for f, title, ts in GROUPS:
     print(f'\n## {title}\n\n| Test | ' + ' | '.join(m for m, _ in runs) + ' |\n| --- |' + ' --- |' * len(runs))
