@@ -1,5 +1,13 @@
 # Changes
 
+## 0.1.3
+
+Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0.
+
+- Settings uses nearly the full height of the screen on the Paper Pro and the reMarkable 1 and 2. On the Move, it already did.
+- The library no longer stays blank after a quick flick through many books. It could happen in all earlier versions.
+- Wi-Fi that is switched off by hand during a sync stays off. A sync that started a little later could switch it on again.
+
 ## 0.1.2
 
 Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0. The program is the same as in 0.1.0.

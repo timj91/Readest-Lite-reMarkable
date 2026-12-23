@@ -26,7 +26,7 @@ The app is one self-contained program. It installs no libraries and changes no s
 
 **Offline changes** (`unsentSync.ts`). Changes that couldn't be sent are recorded and go with the next sync, including those for books that have been closed.
 
-**E-ink.** Highlights use stronger colors on color e-ink. The scrollbar in Settings stays visible. Messages wrap instead of being cut off.
+**E-ink.** Highlights use stronger colors on color e-ink. Settings uses the full height of the screen, and its scrollbar stays visible. Messages wrap instead of being cut off.
 
 ## Patches
 
@@ -34,7 +34,7 @@ The changes are in [`patches/`](../patches), on top of one fixed version of Read
 
 | Patch | Contents |
 | --- | --- |
-| `01-tablet.patch` | AppLoad window, touch, pen, and Wi-Fi (Rust) |
+| `01-tablet.patch` | AppLoad window, touch, pen, Wi-Fi, and scrolling (Rust, JavaScript) |
 | `02-sync.patch` | Sync for a tablet that is mostly offline (TypeScript) |
 | `03-eink.patch` | Colors, messages, and scrollbars on e-ink (TypeScript) |
 

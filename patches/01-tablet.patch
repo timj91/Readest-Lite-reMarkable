@@ -25,6 +25,130 @@ index 1f8bd01..15a0197 100644
  | `BLITZ_TAURI_WM_NAME` | The X11 window's title instead of the app's (Kindle's window manager places windows by title) |
  | `BLITZ_TAURI_OUT=DIR` | Write each frame as `DIR/<label>-NNN.pgm` |
  | `BLITZ_TAURI_SIZE=WxH`, `BLITZ_TAURI_SCALE` | Viewport in device pixels (default 1236x1648, a Paperwhite 5) and scale (2.5) |
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js b/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js
+index 11930cb..95aef62 100644
+--- a/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js
++++ b/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js
+@@ -1352,11 +1352,15 @@
+       else this._scrollNow(x, y);
+     }
+     _scrollNow(x, y) {
+-      if (n.scrollTo(this._id, x, y) && !this._scrollEvent)
+-        this._scrollEvent = setTimeout(() => {
+-          this._scrollEvent = 0;
+-          this.dispatchEvent(new Event('scroll'));
+-        }, 0);
++      if (!n.scrollTo(this._id, x, y)) return;
++      if (panned?.el === this) panned.at = n.scroll(this._id);
++      this._queueScroll();
++    }
++    _queueScroll() {
++      this._scrollEvent ||= setTimeout(() => {
++        this._scrollEvent = 0;
++        this.dispatchEvent(new Event('scroll'));
++      }, 0);
+     }
+     _scrollSmoothly(x, y) {
+       const [x0, y0] = [this.scrollLeft, this.scrollTop];
+@@ -2335,6 +2339,20 @@
+     );
+   }
+ 
++  // What a finger last scrolled, and where its last `scroll` event left it. Blitz moves it on after
++  // the finger lifts (a fling) without an event, so each layout checks: Readest's library draws
++  // only the rows its scroller last reported, and stayed blank where a fling ended.
++  let panned = null;
++  function checkFling() {
++    if (!panned) return;
++    const { el, at } = panned;
++    if (!el.isConnected) return void (panned = null);
++    const now = n.scroll(el._id);
++    if (now[0] === at[0] && now[1] === at[1]) return;
++    panned.at = now;
++    el._queueScroll();
++  }
++
+   // <link rel=stylesheet> inserted after parsing fires `load` once Blitz has added its sheet,
+   // checked after each layout (`__blitzAfterLayout`): React holds a commit until new stylesheets
+   // load. Blitz drops failed loads silently, so a sheet still missing after SHEET_MS is an `error`.
+@@ -3995,6 +4013,7 @@
+     ResizeObserver,
+     // Called by the host after a layout: delivers ResizeObserver changes; returns how many fired.
+     __blitzAfterLayout() {
++      checkFling();
+       for (const h of n.goneHandles()) forget(h);
+       let k = pendingSheets.size ? checkSheets() : 0;
+       if (loadingFrames.size) k += checkFrames();
+@@ -4084,6 +4103,8 @@
+         (path[0] instanceof HTMLInputElement || path[0] instanceof HTMLTextAreaElement)
+       )
+         path[0].setAttribute('value', init.value);
++      if (type === 'scroll' && path[0]._queueScroll)
++        panned = { el: path[0], at: n.scroll(path[0]._id) };
+       const p = init.kind === 'pointer';
+       if (p && pressClicked(type, init)) return 1;
+       if (p && type.startsWith('pointer')) trackPress(type, init, path[0], doc);
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs
+index 907193a..499c556 100644
+--- a/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs
+@@ -174,6 +174,56 @@ fn a_fling_on_a_frame_that_cannot_scroll_carries_the_scroller_around_it_on() {
+     }
+ }
+ 
++// Blitz moves the scroller on after the finger lifts without an event: Readest's library, which
++// draws the rows its scroller last reported, stayed blank where the fling ended.
++#[test]
++fn a_fling_reports_where_it_takes_the_scroller() {
++    let html = "<!DOCTYPE html><html><body style='margin: 0'>\
++        <div id='s' style='width: 200px; height: 300px; overflow: auto'>\
++        <div style='height: 50000px'></div></div></body></html>";
++    let config = DocumentConfig {
++        viewport: Some(Viewport::new(400, 500, 1.0, ColorScheme::Light)),
++        ..DocumentConfig::default()
++    };
++    let mut doc = QjsDocument::from_html(html, config);
++    doc.eval(
++        "window.seen = 0; window.events = 0; const s = document.getElementById('s');
++        s.addEventListener('scroll', () => { seen = s.scrollTop; events++; });
++        window.state = () => seen === s.scrollTop ? events : -1; window.top_ = () => s.scrollTop;",
++        "test",
++    );
++    let frame = |doc: &mut QjsDocument| {
++        std::thread::sleep(std::time::Duration::from_millis(16));
++        doc.inner_mut().resolve(0.0);
++        doc.call_global("__blitzAfterLayout", ());
++        doc.run_jobs();
++        doc.poll(None);
++    };
++    frame(&mut doc);
++    frame(&mut doc);
++    doc.handle_ui_event(finger(100.0, 250.0, Phase::Down));
++    for i in 1..=5 {
++        std::thread::sleep(std::time::Duration::from_millis(8));
++        doc.handle_ui_event(finger(100.0, 250.0 - 30.0 * i as f32, Phase::Move));
++    }
++    doc.handle_ui_event(finger(100.0, 100.0, Phase::Up));
++    let lifted = doc.call_global("top_", ()).unwrap();
++    while doc.inner().is_animating() {
++        frame(&mut doc);
++    }
++    frame(&mut doc);
++    frame(&mut doc);
++    let end = doc.call_global("top_", ()).unwrap();
++    assert!(end > lifted + 100.0, "{lifted} then {end}");
++    let events = doc.call_global("state", ()).unwrap();
++    assert!(events > 0.0, "the page last heard of another place");
++    // Nothing moves it any more, so nothing more is reported.
++    frame(&mut doc);
++    frame(&mut doc);
++    assert_eq!(doc.call_global("state", ()), Some(events));
++    assert_eq!(doc.take_js_errors(), Vec::<String>::new());
++}
++
+ /// Puts a finger on a plain box, moves it `d` px right in 5 steps and lifts it: how many
+ /// `touchmove` events the page saw, and whether it clicked.
+ fn drag_on_box(d: f32) -> (usize, bool) {
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml b/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml
 index 2222a80..c7e2e78 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml
@@ -984,7 +1108,7 @@ index 0000000..6b3bfbc
 +    }
 +}
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
-index b74d074..9f7c9a6 100644
+index b74d074..5d3b537 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 @@ -395,6 +395,8 @@ impl BlitzWebview {
@@ -996,12 +1120,24 @@ index b74d074..9f7c9a6 100644
                          crate::display::Input::Close => Message::Exit(0),
                      });
                  },
+@@ -895,7 +897,10 @@ impl BlitzWebview {
+         // ResizeObserver callbacks see the new layout, as in a browser between layout and paint.
+         // If they changed the page, it is about to change again: paint once that settles (they
+         // only fire on size changes, so this ends). If not, this layout is the frame's.
+-        if doc.call_global("__blitzAfterLayout", ()).unwrap_or(0.0) > 0.0 {
++        let resized = doc.call_global("__blitzAfterLayout", ()).unwrap_or(0.0) > 0.0;
++        // They may have queued timers and rAF callbacks, which the loop must wake for.
++        doc.run_jobs();
++        if resized {
+             self.report_js();
+             let changed =
+                 |f: &std::sync::atomic::AtomicBool| f.load(std::sync::atomic::Ordering::Relaxed);
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs
 new file mode 100644
-index 0000000..6ce9852
+index 0000000..334960f
 --- /dev/null
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs
-@@ -0,0 +1,640 @@
+@@ -0,0 +1,674 @@
 +//! Wi-Fi on a reMarkable, whose radio its owner may keep switched off, and which takes a while to
 +//! rejoin a network when the tablet wakes. `READEST_LITE_NMCLI` (run.sh) names NetworkManager's
 +//! `nmcli`, the service the tablet's own interface uses; unset, Wi-Fi is left alone.
@@ -1189,15 +1325,21 @@ index 0000000..6ce9852
 +        }
 +        let fresh = matches!(s.last, Some((Reach::Online, at)) if at.elapsed() < FRESH);
 +        let landed = matches!(s.last, Some((Reach::Flight, _)));
++        // Its owner has just switched it off: a sync that started a little later leaves it off too.
++        let off = s
++            .last
++            .filter(|&(reach, at)| reach == Reach::Off && ask == Ask::Auto && at.elapsed() < COOL);
 +        s.waking = true;
 +        drop(s);
 +
 +        let start = Instant::now();
-+        let (reach, waited) = self.connect(&host, ask, fresh, landed);
++        let (reach, waited) = self.connect(&host, ask, fresh, landed, off.is_some());
 +
 +        let mut s = self.lock();
 +        s.waking = false;
-+        s.last = Some((reach, Instant::now()));
++        s.last = off
++            .filter(|_| reach == Reach::Off)
++            .or(Some((reach, Instant::now())));
 +        s.busy = Instant::now();
 +        if reach != Reach::Online {
 +            self.put_back(&mut s);
@@ -1216,6 +1358,7 @@ index 0000000..6ce9852
 +        ask: Ask,
 +        fresh: bool,
 +        landed: bool,
++        off: bool,
 +    ) -> (Reach, bool) {
 +        let start = Instant::now();
 +        let mut turned_on = None::<Instant>;
@@ -1239,6 +1382,7 @@ index 0000000..6ce9852
 +                        match self.in_flight() {
 +                            Some(true) => return (Reach::Flight, waited),
 +                            None if ask != Ask::Agreed => return (Reach::Off, waited),
++                            _ if off => return (Reach::Off, waited),
 +                            _ => {}
 +                        }
 +                        // A radio the tablet is about to switch on itself isn't ours to switch off.
@@ -1613,6 +1757,32 @@ index 0000000..6ce9852
 +        assert_eq!(w.wake(host.clone(), Ask::Manual).0, Reach::Off);
 +        assert_eq!(log(&dir), "");
 +        assert_eq!(w.wake(host, Ask::Agreed), (Reach::Online, true));
++        assert_eq!(log(&dir), "on\n");
++    }
++
++    /// Switched off by its owner while a sync waits for it: the next one leaves it off, unless its
++    /// reader asks.
++    #[test]
++    fn a_radio_its_owner_switched_off_stays_off() {
++        let (w, dir) = wifi("owner", Some("conf\tDIR/conf\tflight=true"));
++        std::fs::write(dir.join("conf"), "wifi=false\nflight=false\n").unwrap();
++        set(&dir, "disabled", 20);
++        let (_l, host) = server();
++        w.lock().last = Some((Reach::Off, Instant::now()));
++        let first = w.lock().last;
++        assert_eq!(w.wake(host.clone(), Ask::Auto), (Reach::Off, false));
++        assert_eq!(
++            w.lock().last,
++            first,
++            "later syncs would put it off for ever"
++        );
++        assert_eq!(log(&dir), "");
++        assert_eq!(w.wake(host.clone(), Ask::Manual), (Reach::Online, true));
++        assert_eq!(log(&dir), "on\n");
++        // Its owner switched it on again meanwhile.
++        w.lock().last = Some((Reach::Off, Instant::now()));
++        set(&dir, "enabled", 100);
++        assert_eq!(w.wake(host, Ask::Auto).0, Reach::Online);
 +        assert_eq!(log(&dir), "on\n");
 +    }
 +

@@ -14,13 +14,15 @@ Each test operates the app through its interface, then checks the picture on the
 
 There are 107 tests. **[Results for each test](test-results.md)**
 
-Versions 0.1.1 and 0.1.2 have the same program as 0.1.0. The tests for starting, closing, Wi-Fi, and the package were run on 0.1.1, and the ones for installing and for copying a library on 0.1.2. The others are from 0.1.0.
+All of them were run on version 0.1.3, for every tablet.
 
 Some tests failed at first and passed when run again:
 
 - **0.1.0, Paper Pro:** a book download that is cut off and retried failed once while the computer was under heavy load. It then passed 16 times in a row, and passed in the 0.1.1 run. The cause was not found.
 - **0.1.0, reMarkable 1 and 2:** three tests assumed the Move's screen: selecting with the finger, selecting with the pen, and a full disk. The tests were corrected, and the app wasn't changed.
 - **0.1.1, Move:** the new flight mode test failed because another test running at the same time stopped its app. The suite was corrected, and the test then passed three times out of three.
+- **0.1.3, all tablets:** two faults in the app were found and corrected. The library could stay blank after a quick flick, and Wi-Fi that was switched off by hand during a sync could come back on. The app's own unit tests now cover both.
+- **0.1.3, Paper Pro:** the first sign-in with a library of 461 books was slow while other tests ran, and the app then took longer than 5 seconds to close. Alone, it passed, and took as long as in 0.1.2.
 
 The results mark a test "second run" when its latest result came from a second run.
 

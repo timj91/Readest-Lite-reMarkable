@@ -7,7 +7,13 @@ class Big(unittest.TestCase):
         d = F.fresh('461', 'big')
         with S.AppLoad(d) as a:
             a.settle(need=5, quiet=5, timeout=60); top = a.shot('library-461'); ready = a.updates[4][0] - a.t0
-            for _ in range(3): a.mark = len(a.updates); a.drag(*S.at(800, 1800), *S.at(800, 500), pause=.01); a.settle(quiet=3, timeout=40)
+            for _ in range(3):
+                a.mark = n = len(a.updates)
+                for _ in range(3):   # a flick whose moves all reach a busy app at once is ignored (docs/known-gaps.md): flick again
+                    a.drag(*S.at(800, 1800), *S.at(800, 500), pause=.01); t = time.time()
+                    while len(a.updates) == n and time.time() - t < 8: time.sleep(.1)
+                    if len(a.updates) > n: break
+                a.settle(quiet=3, timeout=40)
             self.assertGreater(S.changed(top, a.shot('library-461-scrolled')), .05); mem = a.rss()
             t = time.time()
             while S.cover(a.shot()) is None and time.time() - t < 40: time.sleep(1)   # titles stand in for the covers until those are read

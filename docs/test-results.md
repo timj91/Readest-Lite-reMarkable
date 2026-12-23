@@ -62,8 +62,8 @@ Source: [`tests/test_2_input.py`](../tests/test_2_input.py)
 | --- | --- | --- | --- |
 | The page fills the screen, and no text runs off it | Passed | Passed | Passed |
 | Taps and swipes turn one page | Passed | Passed | Passed |
-| The finger selects the words it touches, near the top and near the bottom | Passed | Passed | Passed, second run |
-| The pen selects the words it touches, near the top and near the bottom | Passed | Passed | Passed, second run |
+| The finger selects the words it touches, near the top and near the bottom | Passed | Passed | Passed |
+| The pen selects the words it touches, near the top and near the bottom | Passed | Passed | Passed |
 | Two columns have a clear gap between them | Passed | Passed | Passed |
 | A highlight is kept and synced | Passed | Passed | Passed |
 
@@ -132,7 +132,7 @@ Source: [`tests/test_8_by_hand.py`](../tests/test_8_by_hand.py)
 | Offline changes are sent once the tablet is back online | Passed | Passed | Passed |
 | A server that fails or never answers never stops the reading | Passed | Passed | Passed |
 | A book added on another device downloads and opens | Passed | Passed | Passed |
-| Signing in on an empty tablet leaves a 461-book library whole | Passed | Passed | Passed |
+| Signing in on an empty tablet leaves a 461-book library whole | Passed | Passed, second run | Passed |
 | Closing the app while the library is still loading loses no books | Passed | Passed | Passed |
 
 Source: [`tests/test_7_sync.py`](../tests/test_7_sync.py)
@@ -182,7 +182,7 @@ Source: [`tests/test_9_sideload.py`](../tests/test_9_sideload.py)
 | Flight mode is never touched, and the message about it shows in full | Passed | Passed | Passed |
 | When flight mode ends, an open library syncs by itself | Passed | Passed | Passed |
 | When flight mode ends, an open book syncs by itself | Passed | Passed | Passed |
-| The tablet's own flight mode setting is recognized without the flight mode check | Passed, second run | Passed | Passed |
+| The tablet's own flight mode setting is recognized without the flight mode check | Passed | Passed | Passed |
 | If it can't tell flight mode from Wi-Fi off, it asks first | Passed | Passed | Passed |
 | Being offline for long doesn't sign the user out | Passed | Passed | Passed |
 | The flight mode check finds the setting that tells them apart | Passed | Passed | Passed |

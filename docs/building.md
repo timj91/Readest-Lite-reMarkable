@@ -37,7 +37,7 @@ The first build for each processor takes 15 to 30 minutes. The packages are writ
 
 ## Changing the code
 
-Edit the files in `readest/`, build, and run [the tests](testing.md#running-the-suite). To save the edits as a patch:
+Edit the files in `readest/`, build, and run [the tests](testing.md#running-the-suite) that the change touches (`-k`). To save the edits as a patch:
 
 ```sh
 cd readest && git diff > my-change.patch
@@ -52,6 +52,7 @@ cd readest && git diff > my-change.patch
 
 ## Publishing a release
 
-1. Set `VERSION` in `scripts/install.sh`. Build, test, and package both versions, and run `scripts/source-archive.sh`.
-2. `scripts/stage-release.sh VERSION NOTES.md` puts the files on a temporary branch, `release-files-VERSION`.
-3. `scripts/publish-release.sh VERSION` creates the release from that branch, downloads it again, compares the checksums, and deletes the branch. It needs a GitHub login that may write to the repository, and runs on a Mac or Linux.
+1. Set `VERSION` in `scripts/install.sh`. Build and package both versions, and run `scripts/source-archive.sh`.
+2. Run the full suite once for every model. After a small fix, run only the tests it touches (`-k`, or `--again` for those that failed). `docs/testing.md` says what was run again.
+3. `scripts/stage-release.sh VERSION NOTES.md` puts the files on a temporary branch, `release-files-VERSION`.
+4. `scripts/publish-release.sh VERSION` creates the release from that branch, downloads it again, compares the checksums, and deletes the branch. It needs a GitHub login that may write to the repository, and runs on a Mac or Linux.
