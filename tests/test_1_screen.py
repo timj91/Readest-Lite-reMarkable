@@ -45,3 +45,23 @@ class Screen(unittest.TestCase):
 
     def test_a_rotated_tablet_still_gets_a_picture(self):
         with S.AppLoad(F.moby('rotated'), rotation=2) as a: a.settle(need=2)
+
+# Lines of text that start on the screen, each with a word past one edge, which changes colour alone.
+OFF = """(() => { if (window !== window.top) return; let n = 0;
+  const make = (at, html) => { const e = document.createElement('div'); e.style.cssText = 'position:fixed;white-space:nowrap;font-size:20px;line-height:30px;' + at; e.innerHTML = html; document.body.appendChild(e); return e.querySelector('b'); };
+  const on = ' on the screen and then on past its edge, further and further ';
+  setTimeout(() => {
+    const w = innerWidth, h = innerHeight;
+    const off = [make(`left:${w - 100}px;top:100px`, on + '<b>off</b>'), make('left:-150px;top:200px', '<b>off</b>' + on), make(`left:100px;top:${h - 20}px`, 'on<br><b>off</b>'), make('left:100px;top:-40px', '<b>off</b><br>on')];
+    setInterval(() => { const b = off[(n >> 1) % 4]; b.style.color = n++ % 2 ? 'black' : 'gray'; console.log('off an edge ' + n); }, 500);
+  }, 6000); })();"""
+
+class PastTheEdge(unittest.TestCase):
+    def test_a_change_past_an_edge_of_the_screen(self):
+        """What changes on the next page while it is out of sight: 0.1.5 ended there, with a book on a Paper Pro."""
+        with open('/tmp/off.js', 'w') as f: f.write(OFF)
+        with S.AppLoad(F.moby('past-the-edge'), [F.MOBY], env={'BLITZ_TAURI_INIT': '/tmp/off.js'}) as a:
+            t = time.time()
+            while 'off an edge 16' not in a.log() and time.time() - t < 60:
+                self.assertIsNone(a.app.poll(), a.log()[-300:]); time.sleep(.2)
+            self.assertIn('off an edge 16', a.log()); a.check(); time.sleep(1); self.assertIsNone(a.app.poll()); self.assertLess(a.term(), 5)

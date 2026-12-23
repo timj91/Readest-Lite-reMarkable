@@ -12,9 +12,11 @@ The suite runs the released program on a Linux computer, in an emulator of the t
 
 Each test operates the app through its interface, then checks the picture on the screen, the saved files, and what reached the server.
 
-There are 115 tests. **[Results for each test](test-results.md)**
+There are 116 tests. **[Results for each test](test-results.md)**
 
-All of them were run on version 0.1.5 for the Paper Pro and the Move. For the reMarkable 1 and 2, they were last run on version 0.1.3. The 0.1.5 build for those two wasn't tested.
+The last full run for the Paper Pro and the Move was on version 0.1.5. For 0.1.6, the 15 tests that its fix touches were run for both, and passed: the screen, selecting, and highlights. For the reMarkable 1 and 2, the last full run was on version 0.1.3. The 0.1.6 build for those two wasn't tested.
+
+Version 0.1.5 passed 115 tests in the emulator, and then stopped on a Paper Pro when a book was opened. No test changed anything out of sight, past an edge of the screen. The new test does, and 0.1.4 and 0.1.5 fail it.
 
 Some tests failed at first and passed when run again:
 
@@ -69,9 +71,10 @@ Checked by hand on a reMarkable Paper Pro Move with OS 3.29:
 
 On a reMarkable Paper Pro with OS 3.29, 0.1.3 was installed with `install.sh` and used. It works. The checks above were not repeated one by one.
 
-Device testing found five problems that the suite had missed. All are fixed. Each now has a test, except the highlight colors, which were chosen on the device:
+Use on the devices found six problems that the suite had missed. All are fixed. Each now has a test, except the highlight colors, which were chosen on the device:
 
 - The flight mode message was cut off.
+- On a Paper Pro, 0.1.5 stopped when a book was opened. The fix in 0.1.6 has not been checked on a device yet.
 - The page number sometimes stayed the same after a page turn.
 - An open library didn't sync after flight mode ended.
 - The scrollbar in Settings disappeared.

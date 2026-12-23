@@ -172,7 +172,7 @@ index 2222a80..c7e2e78 100644
  macos-private-api = ["tauri-runtime/macos-private-api"]
  
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
-index 821c710..af902f0 100644
+index 821c710..e0b1128 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
 @@ -4,9 +4,13 @@
@@ -575,7 +575,22 @@ index 821c710..af902f0 100644
      }
  }
  
-@@ -401,12 +679,67 @@ fn put(
+@@ -282,7 +560,13 @@ fn update(
+         prev.resize(w * 4 * h, 0);
+         shown.resize(w * bytes * h, 0);
+     }
+-    let (wx0, wy0, wx1, wy1) = if first { (0, 0, w, h) } else { within };
++    let (wx0, wy0, wx1, wy1) = if first {
++        (0, 0, w, h)
++    } else {
++        // no box, whatever it is, may end the app
++        let (x1, y1) = (within.2.min(w), within.3.min(h));
++        (within.0.min(x1), within.1.min(y1), x1, y1)
++    };
+     let (mut x0, mut y0, mut x1, mut y1) = (w, None, 0, 0);
+     for y in wy0..wy1 {
+         let src = &data[y * stride..y * stride + w * 4];
+@@ -401,12 +685,93 @@ fn put(
  
  #[cfg(test)]
  mod tests {
@@ -610,6 +625,32 @@ index 821c710..af902f0 100644
 +        kept.shown = None;
 +        assert!(kept.takes(&at(90.0, false)));
 +        assert!(!kept.takes(&at(5.0, true)));
++    }
++
++    #[test]
++    fn a_box_off_the_frame_changes_nothing() {
++        let (w, h) = (4, 3);
++        let (mut prev, mut shown) = (Vec::new(), Vec::new());
++        let format = PixelFormat::Bgrx { gray: false };
++        let mut to = |v: u8, within| {
++            let data = vec![v; w * h * 4];
++            update(&mut prev, &mut shown, &data, w * 4, (w, h), within, format)
++        };
++        assert_eq!(to(1, (0, 0, 0, 0)), Some((0, 0, 4, 3)), "the first frame");
++        for off in [
++            (5, 0, 5, 3),
++            (9, 0, 12, 3),
++            (0, 4, 4, 4),
++            (0, 7, 4, 9),
++            (3, 2, 1, 1),
++        ] {
++            assert_eq!(to(2, off), None, "{off:?}");
++        }
++        assert_eq!(
++            to(2, (2, 1, 9, 9)),
++            Some((2, 1, 4, 3)),
++            "what is on it still shows"
++        );
 +    }
 +
 +    // A selection dragged over a few lines kept two words white on a Paper Pro (the update of each
@@ -1404,7 +1445,7 @@ index 0000000..6b3bfbc
 +    }
 +}
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
-index b74d074..0e698bf 100644
+index b74d074..4861c8a 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 @@ -223,6 +223,11 @@ struct OpState {
@@ -1638,6 +1679,15 @@ index b74d074..0e698bf 100644
          }
          // Over the last frame, only where the commands changed (a spinner's turn: a box ~120 px
          // square of a Kindle's 1072×1448 screen, whose whole raster takes ~85 ms there).
+@@ -944,7 +1032,7 @@ impl BlitzWebview {
+                 let box_ =
+                     crate::frame::changed(last, &commands, &mut |g| self.caches.glyph_box(g));
+                 // and the pixels antialiasing touches around it
+-                let r = box_.map_or(Rect::ZERO, |r| r.inflate(1.0, 1.0).expand().intersect(all));
++                let r = box_.map_or(Rect::ZERO, |r| on_screen(r, all));
+                 (s, r)
+             }
+             _ => (
 @@ -984,7 +1072,7 @@ impl BlitzWebview {
          #[allow(unused_mut)]
          let mut sent = String::from("null");
@@ -1655,7 +1705,26 @@ index b74d074..0e698bf 100644
      }
  
      /// After a frame, painted or the same as the last: keep painting only while something
-@@ -1117,6 +1206,9 @@ enum Touch {
+@@ -1073,6 +1162,18 @@ impl BlitzWebview {
+     }
+ }
+ 
++/// The pixels of a frame, `all`, that a change in the box `r` can touch. A change off the screen
++/// (on the next page, with a picture there that has just loaded) touches none: `intersect` alone
++/// gives a box of no width that starts where `r` does, past the frame's right edge.
++fn on_screen(r: Rect, all: Rect) -> Rect {
++    let r = r.inflate(1.0, 1.0).expand().intersect(all);
++    if r.width() > 0.0 && r.height() > 0.0 {
++        r
++    } else {
++        Rect::ZERO
++    }
++}
++
+ /// Adds `c` to the causes of the coming frame (see `BlitzWebview::causes`).
+ fn cause(causes: &mut String, c: char) {
+     if !causes.contains(c) {
+@@ -1117,6 +1218,9 @@ enum Touch {
      Up,
  }
  
@@ -1665,7 +1734,7 @@ index b74d074..0e698bf 100644
  /// How long a scripted `hold:` keeps its finger down: past Chromium's long-press time (500 ms).
  const HOLD_MS: u64 = 700;
  
-@@ -1374,6 +1466,23 @@ fn install_ops<'js>(ctx: &Ctx<'js>, st: Rc<OpState>, page: &Url) {
+@@ -1374,6 +1478,23 @@ fn install_ops<'js>(ctx: &Ctx<'js>, st: Rc<OpState>, page: &Url) {
          }
      });
  
@@ -1689,7 +1758,7 @@ index b74d074..0e698bf 100644
      let s = st;
      op!("fetch", move |id: u32,
                         url: String,
-@@ -1460,6 +1569,10 @@ mod tests {
+@@ -1460,6 +1581,10 @@ mod tests {
              tx,
              url: Arc::new(Mutex::new(url.to_string())),
              data_dir: data_dir.map(Into::into),
@@ -1700,6 +1769,30 @@ index b74d074..0e698bf 100644
          });
          // At the app's URL, as a page is (fetch resolves against it).
          let config = DocumentConfig {
+@@ -1947,6 +2072,23 @@ mod tests {
+         assert_eq!(painted, [Some("start".into()), Some("shown".into())]);
+     }
+ 
++    // A book on a Paper Pro ended the app: only the page to the right of the screen had changed, and
++    // the box to compare started 51 pixels past the screen's right edge.
++    #[test]
++    fn a_change_off_the_screen_touches_no_pixel() {
++        let all = Rect::new(0.0, 0.0, 1620.0, 2160.0);
++        for r in [
++            Rect::new(1672.0, 100.0, 2700.0, 900.0),
++            Rect::new(-900.0, 100.0, -20.0, 900.0),
++            Rect::new(100.0, 2200.0, 900.0, 2900.0),
++            Rect::new(100.0, -900.0, 900.0, -20.0),
++        ] {
++            assert_eq!(on_screen(r, all), Rect::ZERO, "{r:?}");
++        }
++        let over = on_screen(Rect::new(1500.0, -50.0, 1700.0, 60.5), all);
++        assert_eq!(over, Rect::new(1499.0, 0.0, 1620.0, 62.0));
++    }
++
+     // On e-ink a loading spinner turns in steps: a box ~120 px square of a Kindle's screen, where
+     // each step rasterized the whole frame and compared it with the last (~120 ms a step there).
+     // A frame draws only where its drawing commands changed, and looks as if drawn whole.
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs
 new file mode 100644
 index 0000000..334960f

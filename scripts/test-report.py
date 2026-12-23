@@ -15,6 +15,7 @@ GROUPS = [
   'test_every_pixel_is_opaque': 'No pixel is see-through',
   'test_an_open_page_at_rest_refreshes_nothing': 'An open page at rest refreshes nothing',
   'test_a_page_turn_costs_few_refreshes': 'A page turn takes few e-ink refreshes',
+  'test_a_change_past_an_edge_of_the_screen': 'Something that changes out of sight, past any of the four edges of the screen, does no harm',
   'test_a_rotated_tablet_still_gets_a_picture': 'A tablet held sideways still gets a picture',
   'test_refresh_mode_is_asked_for_and_a_wrong_name_is_not': 'The refresh mode can be chosen, and a wrong name for it is ignored'}),
  ('test_2_input', 'Touch, pen, and buttons', {
@@ -148,7 +149,7 @@ if known != set(got): sys.exit(f'no description: {sorted(set(got) - known)}\nno 
 word = {'pass': 'Passed', 'FAIL': '**Failed**', 'skip': 'Skipped'}
 total = len(known); tally = {m: {h: sum(got[k].get(m, ('none',))[0] == h for k in known) for h in word} for m, _ in runs}
 print('# Test results\n')
-print('Every test, with its result in the last full run for each screen, in an emulator. The version it was run on is beside the screen. See [Testing](testing.md) for the method and its limits.\n')
+print('Every test, with its result for each screen, in an emulator. For 0.1.6, only the tests that its fix touches were run. The version is beside the screen. See [Testing](testing.md) for the method and its limits.\n')
 print('| Screen | Passed | Failed | Skipped |\n| --- | --- | --- | --- |')
 for m, _ in runs: t = tally[m]; print(f"| {m} | {t['pass']} of {total} | {t['FAIL']} | {t['skip']} |")
 print('\n"Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#automated-suite).') if any('second run' in v[1] for g in got.values() for v in g.values()) else None
