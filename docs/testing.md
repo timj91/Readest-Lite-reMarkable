@@ -12,9 +12,9 @@ The suite runs the released program on a Linux computer, in an emulator of the t
 
 Each test operates the app through its interface, then checks the picture on the screen, the saved files, and what reached the server.
 
-There are 105 tests. **[Results for each test](test-results.md)**
+There are 107 tests. **[Results for each test](test-results.md)**
 
-Versions 0.1.1 and 0.1.2 have the same program as 0.1.0. The tests for starting, closing, Wi-Fi, and the package were run on 0.1.1, and the ones for installing on 0.1.2. The others are from 0.1.0.
+Versions 0.1.1 and 0.1.2 have the same program as 0.1.0. The tests for starting, closing, Wi-Fi, and the package were run on 0.1.1, and the ones for installing and for copying a library on 0.1.2. The others are from 0.1.0.
 
 Some tests failed at first and passed when run again:
 
@@ -57,6 +57,7 @@ Checked by hand on a reMarkable Paper Pro Move with OS 3.29:
 | Two columns, sleep and wake, close and reopen | Passed |
 | Sync in both directions, with a test account | Passed |
 | Flight mode respected, changes kept | Passed |
+| Whole library copied from a Mac, then signed in | Passed |
 | Reading position synced to an iPhone | Passed |
 | Wi-Fi off, asleep, and out of range | Not yet checked |
 | Battery use over a week | Not yet checked |

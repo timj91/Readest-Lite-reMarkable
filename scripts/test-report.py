@@ -74,6 +74,9 @@ GROUPS = [
   'test_it_stops_when_the_tablet_is_not_ready': 'It recognizes the tablet, the OS, AppLoad and its version, and an open app, and stops without a change when something is wrong',
   'test_it_uses_an_ssh_key': 'It uses an SSH key, finds the connected tablet by its name in the SSH settings, and asks for a password only when no key works',
   'test_it_installs_and_updates': 'It installs and updates, refuses a damaged download, and leaves the library and other apps alone'}),
+ ('test_9_sideload', 'Copying a whole library from a Mac', {
+  'test_461_books_and_highlights_arrive_and_signing_in_downloads_nothing': '462 books and a highlight arrive whole, nothing changes on the Mac, and signing in downloads nothing and leaves the account as it was',
+  'test_it_stops_before_it_can_do_harm': "It stops, and leaves the tablet as it was, when the tablet can't be reached, the connection breaks, a file arrives damaged, the app isn't installed or is open, or there is no library"}),
  ('test_9_wifi', 'Wi-Fi', {
   'test_opening_a_book_turns_it_on_syncs_and_turns_it_off': 'Opening a book turns Wi-Fi on, syncs, and turns it off',
   'test_page_turns_never_turn_it_on_and_the_place_goes_with_closing': 'Page turns never turn it on, and closing the book sends the place',

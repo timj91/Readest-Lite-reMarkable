@@ -6,6 +6,7 @@ Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/72
 
 - `install.sh` uses an SSH key when the tablet accepts one, and finds the connected tablet by its name in `~/.ssh/config`. It asks for a password only when no key works.
 - `install.sh` works when AppLoad has no apps yet. It makes the folder for them.
+- `library-to-tablet.py` is included again. It works only with standard Readest installations on macOS.
 
 ## 0.1.1
 

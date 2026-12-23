@@ -1,6 +1,6 @@
 {
  "counts": {
-  "pass": 105,
+  "pass": 107,
   "FAIL": 0,
   "skip": 0
  },
@@ -492,6 +492,20 @@
    "test_9_settings.Settings.test_the_scrollbar_stays_and_follows",
    "pass",
    32.3,
+   "",
+   ""
+  ],
+  [
+   "test_9_sideload.Sideload.test_461_books_and_highlights_arrive_and_signing_in_downloads_nothing",
+   "pass",
+   92.5,
+   "",
+   ""
+  ],
+  [
+   "test_9_sideload.Sideload.test_it_stops_before_it_can_do_harm",
+   "pass",
+   1.3,
    "",
    ""
   ],

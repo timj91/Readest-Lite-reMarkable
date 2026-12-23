@@ -10,6 +10,8 @@
 scp -O "Book.epub" root@10.11.99.1:/home/root/readest-lite/Import/
 ```
 
+**A whole library.** On a Mac with a standard Readest installation, see [Copy a library from a Mac](library.md).
+
 ## Reading
 
 | Action | Gesture |

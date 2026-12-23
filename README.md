@@ -65,10 +65,13 @@ When it's done, open AppLoad on the tablet, tap **Reload**, then **Readest Lite*
 
 To install by hand, or from Windows, use the files on the [Releases](https://github.com/timj91/Readest-Lite-reMarkable/releases) page: `readest-lite-paper-pro.tar.gz` works for both the Paper Pro and the Move, and `readest-lite-rm1-rm2.tar.gz` is for the reMarkable 1 and 2. The [install guide](docs/install.md) has the steps, and covers updating, removing, and troubleshooting.
 
+**Copy a library from a Mac (optional).** `library-to-tablet.py` copies a whole Readest library to the tablet: books, covers, highlights, notes, and reading positions. After signing in, only changes are synced. It works only with standard Readest installations on macOS. See [Copy a library from a Mac](docs/library.md).
+
 ## Documentation
 
 - [Install, update, and remove](docs/install.md)
 - [Usage](docs/using.md)
+- [Copy a library from a Mac](docs/library.md)
 - [Known gaps](docs/known-gaps.md)
 - [How it works](docs/how-it-works.md)
 - [Building](docs/building.md)

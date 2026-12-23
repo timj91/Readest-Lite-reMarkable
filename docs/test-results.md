@@ -4,9 +4,9 @@ Every test, with its result in the last full run, in an emulator. See [Testing](
 
 | Screen | Passed | Failed | Skipped |
 | --- | --- | --- | --- |
-| Move | 105 of 105 | 0 | 0 |
-| Paper Pro | 105 of 105 | 0 | 0 |
-| reMarkable 1 and 2 | 105 of 105 | 0 | 0 |
+| Move | 107 of 107 | 0 | 0 |
+| Paper Pro | 107 of 107 | 0 | 0 |
+| reMarkable 1 and 2 | 107 of 107 | 0 | 0 |
 
 "Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#automated-suite).
 
@@ -146,6 +146,15 @@ Source: [`tests/test_7_sync.py`](../tests/test_7_sync.py)
 | It installs and updates, refuses a damaged download, and leaves the library and other apps alone | Passed | Passed | Passed |
 
 Source: [`tests/test_9_install.py`](../tests/test_9_install.py)
+
+## Copying a whole library from a Mac
+
+| Test | Move | Paper Pro | reMarkable 1 and 2 |
+| --- | --- | --- | --- |
+| 462 books and a highlight arrive whole, nothing changes on the Mac, and signing in downloads nothing and leaves the account as it was | Passed | Passed | Passed |
+| It stops, and leaves the tablet as it was, when the tablet can't be reached, the connection breaks, a file arrives damaged, the app isn't installed or is open, or there is no library | Passed | Passed | Passed |
+
+Source: [`tests/test_9_sideload.py`](../tests/test_9_sideload.py)
 
 ## Wi-Fi
 
