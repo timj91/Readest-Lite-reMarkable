@@ -14,7 +14,7 @@ Each test operates the app through its interface, then checks the picture on the
 
 There are 116 tests. **[Results for each test](test-results.md)**
 
-The last full run for the Paper Pro and the Move was on version 0.1.5. For 0.1.6, the 15 tests that its fix touches were run for both, and passed: the screen, selecting, and highlights. For the reMarkable 1 and 2, the last full run was on version 0.1.3. The 0.1.6 build for those two wasn't tested.
+The last full run for the Paper Pro and the Move was on version 0.1.6, and it ended after the release. For the Move, all 116 passed. For the Paper Pro, 114 passed and 2 failed (see 0.1.6 below). For the reMarkable 1 and 2, the last full run was on version 0.1.3. The 0.1.6 build for those two wasn't tested.
 
 Version 0.1.5 passed 115 tests in the emulator, and then stopped on a Paper Pro when a book was opened. No test changed anything out of sight, past an edge of the screen. The new test does, and 0.1.4 and 0.1.5 fail it.
 
@@ -28,6 +28,7 @@ Some tests failed at first and passed when run again:
 - **0.1.4, Move:** highlights that go both ways between two devices failed once, at the step that picks a color, while other work loaded the computer. It then passed 10 times out of 10.
 - **0.1.5, both tablets:** six tests stopped at once because of the computer: it lacked a program that the tests of the install and library scripts need, and the suite was in a folder that one Wi-Fi test covers up. With both corrected, they passed.
 - **0.1.5, Move:** a new test took the look of the pressed close button for the first picture after closing a book. Another new test sometimes started before the library had scrolled. The tests were corrected, and the app wasn't changed.
+- **0.1.6, Paper Pro:** two tests with a library of 461 books failed, and failed again when they were repeated: the library scrolled and then went back to its top. Repeated one at a time, they passed in most runs. Versions 0.1.4 and 0.1.5 do the same. The cause is not known yet, and it has not been checked on a device.
 
 The results mark a test "second run" when its latest result came from a second run.
 
@@ -74,7 +75,7 @@ On a reMarkable Paper Pro with OS 3.29, 0.1.3 was installed with `install.sh` an
 Use on the devices found six problems that the suite had missed. All are fixed. Each now has a test, except the highlight colors, which were chosen on the device:
 
 - The flight mode message was cut off.
-- On a Paper Pro, 0.1.5 stopped when a book was opened. The fix in 0.1.6 has not been checked on a device yet.
+- On a Paper Pro, 0.1.5 stopped when a book was opened. With 0.1.6, the same book opens on the same tablet.
 - The page number sometimes stayed the same after a page turn.
 - An open library didn't sync after flight mode ended.
 - The scrollbar in Settings disappeared.

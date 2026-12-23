@@ -149,10 +149,10 @@ if known != set(got): sys.exit(f'no description: {sorted(set(got) - known)}\nno 
 word = {'pass': 'Passed', 'FAIL': '**Failed**', 'skip': 'Skipped'}
 total = len(known); tally = {m: {h: sum(got[k].get(m, ('none',))[0] == h for k in known) for h in word} for m, _ in runs}
 print('# Test results\n')
-print('Every test, with its result for each screen, in an emulator. For 0.1.6, only the tests that its fix touches were run. The version is beside the screen. See [Testing](testing.md) for the method and its limits.\n')
+print('Every test, with its result in the last full run for each screen, in an emulator. The version it was run on is beside the screen. See [Testing](testing.md) for the method and its limits.\n')
 print('| Screen | Passed | Failed | Skipped |\n| --- | --- | --- | --- |')
 for m, _ in runs: t = tally[m]; print(f"| {m} | {t['pass']} of {total} | {t['FAIL']} | {t['skip']} |")
-print('\n"Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#automated-suite).') if any('second run' in v[1] for g in got.values() for v in g.values()) else None
+print('\n"Second run" means that the test failed in the full run, and this is its result when it was run again. [What happened](testing.md#automated-suite).') if any('second run' in v[1] for g in got.values() for v in g.values()) else None
 print('\nThis page is written by [`scripts/test-report.py`](../scripts/test-report.py) from the suite\'s own output in [`tests/results`](../tests/results).')
 for f, title, ts in GROUPS:
     print(f'\n## {title}\n\n| Test | ' + ' | '.join(m for m, _ in runs) + ' |\n| --- |' + ' --- |' * len(runs))

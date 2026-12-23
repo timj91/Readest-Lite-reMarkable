@@ -6,7 +6,7 @@ Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/72
 
 - The app no longer stops when something changes just past the right edge of the screen, such as on the next page. This crash is in 0.1.4 and earlier versions too. On a Paper Pro, it stopped 0.1.5 when a book was opened.
 - Includes all changes from 0.1.5.
-- Tested in an emulator only, for the Paper Pro and the Move. The build for the reMarkable 1 and 2 wasn't tested; 0.1.3 was the last version tested for them, in an emulator.
+- Tested in an emulator, for the Paper Pro and the Move. On a Paper Pro, the book that stopped 0.1.5 opens with 0.1.6. The build for the reMarkable 1 and 2 wasn't tested; 0.1.3 was the last version tested for them, in an emulator.
 
 ## 0.1.5
 
