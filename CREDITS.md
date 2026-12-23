@@ -46,4 +46,4 @@ Screenshots: public domain books from [Standard Ebooks](https://standardebooks.o
 
 Tests: *Moby-Dick* by Herman Melville, in the [EPUB 3 samples](https://github.com/IDPF/epub3-samples) edition marked up by Dave Cramer, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).
 
-reMarkable is a trademark of reMarkable AS. This project is not affiliated with reMarkable or to Readest.
+reMarkable is a trademark of reMarkable AS. This project is not affiliated with reMarkable or Readest.
