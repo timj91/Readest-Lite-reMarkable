@@ -11,9 +11,23 @@ class Install(unittest.TestCase):
         for d in (APPS, VELLUM, '/home/root/xovi/extensions.d', '/sys/devices/soc0', '/tmp/bin', '/tmp/pid', '/tmp/mac'): os.makedirs(d)
         subprocess.run(['busybox', '--install', '-s', '/tmp/bin'], check=True)   # the tablet's own small tools
         self.write('/tmp/ssh', '''#!/bin/sh
-while [ "$1" = -o ]; do shift 2; done
-shift
+# with /tmp/lock: "NAME KEY" is the only name the tablet connected answers to, and the key it knows
+key=none batch=
+while :; do
+	case $1 in
+	-G) echo "user root"; case $2 in move | paperpro) echo "hostname 10.11.99.1" ;; *) echo "hostname $2" ;; esac; exit ;;
+	-o) [ "$2" != BatchMode=yes ] || batch=1; shift 2 ;;
+	-i) key=$2; shift 2 ;;
+	*) break ;;
+	esac
+done
+name=$1; shift
 [ ! -e /tmp/away ] || exit 255
+if [ -e /tmp/lock ]; then
+	read -r right known < /tmp/lock
+	case $name in root@10.11.99.1 | "$right") ;; *) exit 255 ;; esac
+	if [ "$name $key" != "$right none" ] && [ "$key" != "$known" ]; then [ -z "$batch" ] || exit 255; echo "asked $name" >> /tmp/asked; fi
+fi
 PATH=/tmp/bin /tmp/bin/sh -c "pidof() { cat /tmp/pid/\\$1 2>/dev/null; }; $*"
 r=$?
 cat > /dev/null   # as ssh does: it takes all the input there is
@@ -39,7 +53,7 @@ exit $r
         self.write('/tmp/mac/SHA256SUMS', f"{hashlib.sha256(open(f'/tmp/mac/{FILE}', 'rb').read()).hexdigest()}  {FILE}\n")
 
     def run_it(self, *a, answer='y\n', shell='dash'):
-        r = subprocess.run([shell, '/tmp/mac/install.sh', *a], input=answer, capture_output=True, text=True, env={'PATH': os.environ['PATH'], 'INSTALL_SSH': '/tmp/ssh', 'INSTALL_SITE': 'file:///tmp/site'})
+        r = subprocess.run([shell, '/tmp/mac/install.sh', *a], input=answer, capture_output=True, text=True, env={'PATH': os.environ['PATH'], 'HOME': '/tmp/mac', 'INSTALL_SSH': '/tmp/ssh', 'INSTALL_SITE': 'file:///tmp/site'})
         return r.returncode, r.stdout + r.stderr
 
     def stops(self, *words):
@@ -59,12 +73,27 @@ exit $r
         self.write('/sys/devices/soc0/machine', 'toaster\n'); self.stops('not one this app knows'); self.write('/tmp/away', ''); self.stops("The tablet didn't answer"); os.unlink('/tmp/away')
         shutil.move('/home/root/xovi', '/tmp/xovi'); code, said = self.run_it(); self.assertEqual(code, 1); self.assertIn('STOP     XOVI and AppLoad: not installed', said); self.assertFalse(os.path.exists('/home/root/xovi'))
 
+    def test_it_uses_an_ssh_key(self):
+        os.makedirs('/tmp/mac/.ssh'); self.write('/tmp/mac/.ssh/config', 'Host *\n  ServerAliveInterval 5\nHost github.com jeeves\n  User me\nHost move paperpro   # the tablets\n  HostName 10.11.99.1\n  IdentityFile ~/.ssh/rm\n'); self.write('/tmp/mac/key', 'k')
+        asked = lambda: os.path.exists('/tmp/asked') and (open('/tmp/asked').read(), os.unlink('/tmp/asked'))[0]
+        for shell in ('dash', 'bash'):
+            for name in ('move', 'paperpro'):   # both share the address, and only the one connected answers to its name
+                self.write('/tmp/lock', f'{name} /tmp/mac/key\n'); code, said = self.run_it('--check', shell=shell); self.assertEqual((code, asked()), (0, False), said); self.assertIn(f'at {name}, with your SSH key', said); self.assertNotIn('password', said)
+        code, said = self.run_it('--check', 'paperpro'); self.assertEqual((code, asked()), (0, False), said); self.assertIn('at paperpro, with your SSH key', said)
+        os.unlink('/tmp/mac/.ssh/config'); code, said = self.run_it('-i', '/tmp/mac/key'); self.assertEqual((code, asked()), (0, False), said); self.assertIn('Installed.', said)
+        code, said = self.run_it('--check'); self.assertEqual(code, 0, said); self.assertIn("If it asks for a password", said); self.assertIn('asked root@10.11.99.1', asked())
+        code, said = self.run_it('-i', '/tmp/mac/nokey'); self.assertEqual(code, 2); self.assertIn('no key file /tmp/mac/nokey', said)
+        self.write('/tmp/away', ''); code, said = self.run_it(); self.assertEqual(code, 1); self.assertIn('sh install.sh NAME', said)
+
     def test_it_installs_and_updates(self):
         code, said = self.run_it(answer='n\n'); self.assertEqual((code, os.listdir(APPS)), (0, [])); self.assertIn('Install Readest Lite', said)
         code, said = self.run_it(); self.assertEqual(code, 0, said); self.assertIn('Installed.', said); self.assertEqual(open(APPS + '/readest-lite/readest-lite').read(), 'new'); self.assertTrue(os.access(APPS + '/readest-lite/run.sh', os.X_OK))
         # an update takes the old files away and leaves the library, other apps, and nothing else
         self.write(APPS + '/readest-lite/readest-lite', 'old'); self.write(APPS + '/readest-lite/gone', ''); os.makedirs(APPS + '/other'); os.makedirs(DATA); self.write(DATA + '/book', 'b')
         good = open(f'/tmp/mac/{FILE}', 'rb').read(); open(f'/tmp/mac/{FILE}', 'wb').write(good[:-9]); code, said = self.run_it(); self.assertEqual(code, 1); self.assertIn('checksum is wrong', said); self.assertEqual(open(APPS + '/readest-lite/readest-lite').read(), 'old')
+        # AppLoad without any apps yet has no folder for them
+        shutil.move(APPS, '/tmp/apps'); open(f'/tmp/mac/{FILE}', 'wb').write(good); code, said = self.run_it('--check'); self.assertEqual(code, 0, said); self.assertFalse(os.path.exists(APPS)); self.assertIn('no apps yet', said)
+        code, said = self.run_it(); self.assertEqual(code, 0, said); self.assertEqual(open(APPS + '/readest-lite/readest-lite').read(), 'new'); shutil.rmtree(APPS); shutil.move('/tmp/apps', APPS)
         # without the download beside it, it gets it from the release
         os.unlink(f'/tmp/mac/{FILE}'); code, said = self.run_it(); self.assertEqual(code, 1); self.assertIn('The download failed', said); self.assertEqual(open(APPS + '/readest-lite/readest-lite').read(), 'old')
         os.makedirs('/tmp/site'); open(f'/tmp/site/{FILE}', 'wb').write(good); shutil.move('/tmp/mac/SHA256SUMS', '/tmp/site'); code, said = self.run_it(shell='bash'); self.assertEqual(code, 0, said); self.assertIn('Replace the installed', said)

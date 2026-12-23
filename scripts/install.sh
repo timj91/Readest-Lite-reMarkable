@@ -2,26 +2,30 @@
 # Checks a reMarkable, then installs Readest Lite on it. Runs on a Mac or Linux computer:
 #   sh install.sh                 checks, asks, then installs or updates
 #   sh install.sh --check         checks only
-#   sh install.sh root@ADDRESS    another address than the USB one
+#   sh install.sh NAME            a tablet by its name in ~/.ssh/config, or root@ADDRESS
+#   sh install.sh -i KEY          with this SSH key
+# It uses your SSH key if the tablet knows it, and otherwise asks for the password, once.
 # It takes the download from the folder it's in, or else from GitHub. Nothing on the tablet changes
 # before the question, and books, settings, and highlights are kept.
-VERSION=0.1.1
+VERSION=0.1.2
 SITE=${INSTALL_SITE:-https://github.com/timj91/Readest-Lite-reMarkable/releases/download/v$VERSION}
 APPS=/home/root/xovi/exthome/appload
 NEEDS_APPLOAD=0.6.0
 
-TABLET=root@10.11.99.1 CHECK=
-for a; do
-	case $a in
+USB=10.11.99.1 TABLET= CHECK= KEY=
+while [ $# -gt 0 ]; do
+	case $1 in
 	--check) CHECK=1 ;;
-	-*) sed -n '2,7s/^# //p' "$0"; exit 2 ;;
-	*) TABLET=$a ;;
+	-i) [ -f "${2:-}" ] || { echo "There is no key file ${2:-after -i}"; exit 2; }; KEY=$2; shift ;;
+	-*) sed -n '2,8s/^# //p' "$0"; exit 2 ;;
+	*) TABLET=$1 ;;
 	esac
+	shift
 done
 HERE=$(cd "$(dirname "$0")" && pwd)
 T=$(mktemp -d) || exit 1
 # one connection for everything, so that a password is asked for once
-tablet() { ${INSTALL_SSH:-ssh} -o ControlMaster=auto -o ControlPath="$T/ssh" -o ControlPersist=60 -o ConnectTimeout=10 "$TABLET" "$@"; }
+tablet() { ${INSTALL_SSH:-ssh} ${KEY:+-i "$KEY"} $BATCH -o ControlMaster=auto -o ControlPath="$T/ssh" -o ControlPersist=60 -o ConnectTimeout=10 "$TABLET" "$@"; }
 trap 'if [ -S "$T/ssh" ]; then ${INSTALL_SSH:-ssh} -o ControlPath="$T/ssh" -O exit "$TABLET" 2>/dev/null; fi; rm -rf "$T"' EXIT
 trap 'exit 1' INT TERM
 sum() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d ' ' -f 1; }
@@ -31,7 +35,25 @@ good() { printf '  OK       %s\n' "$1"; }
 bad() { printf '  STOP     %s\n           %s\n' "$1" "$2"; BAD=$((BAD + 1)); }
 unsure() { printf '  UNSURE   %s\n           %s\n' "$1" "$2"; UNSURE=$((UNSURE + 1)); }
 
-echo "Checking the tablet at $TABLET. Its password is under Settings, General, Help, Copyrights and licenses."
+echo "Looking for the tablet"
+# Without a name: the ones in ~/.ssh/config for the USB address. Two tablets share it, and SSH turns
+# down the name whose tablet isn't the one connected.
+NAMES=$TABLET
+[ -n "$NAMES" ] || NAMES=$(sed -n 's/^[[:space:]]*[Hh][Oo][Ss][Tt][[:space:]=][[:space:]]*//p' "$HOME/.ssh/config" 2>/dev/null | tr ' \t' '\n\n' | grep -v '[*?!#"]' |
+	while read -r n; do [ "$(${INSTALL_SSH:-ssh} -G "$n" < /dev/null 2>/dev/null | sed -n 's/^hostname //p')" != "$USB" ] || echo "$n"; done)
+# First with a key alone, which asks nothing. The connection stays open for the rest.
+BATCH='-o BatchMode=yes -o ConnectTimeout=5' BYKEY= ALSO=
+[ -n "$TABLET" ] || ALSO=root@$USB
+for TABLET in $NAMES $ALSO; do
+	if tablet true < /dev/null > /dev/null 2>&1; then BYKEY=1; break; fi
+done
+BATCH=
+case $NAMES in *[[:space:]]*) ;; ?*) [ -n "$BYKEY" ] || TABLET=$NAMES ;; esac   # the only name there is
+if [ -n "$BYKEY" ]; then
+	echo "Checking the tablet at $TABLET, with your SSH key."
+else
+	echo "Checking the tablet at $TABLET. If it asks for a password, it's under Settings, General, Help, Copyrights and licenses."
+fi
 tablet '
 	echo "kernel=$(tr -d "\000" < /sys/devices/soc0/machine)"
 	echo "os=$(sed -n "s/^\(IMG_VERSION\|REMARKABLE_RELEASE_VERSION\)=//p" /etc/os-release /usr/share/remarkable/update.conf 2>/dev/null | tr -d "\"" | head -n 1)"
@@ -55,6 +77,7 @@ if [ -z "$(is end)" ]; then
 	echo "  - developer mode is on (Paper Pro and Move)"
 	echo "  - no VPN is on: many VPNs block the USB address"
 	echo "  - 'ssh $TABLET' works by itself"
+	echo "If it has a name in ~/.ssh/config, or a key of its own, give that: sh install.sh NAME, or sh install.sh -i KEY"
 	exit 1
 fi
 
@@ -95,7 +118,7 @@ else
 	else
 		unsure "AppLoad: $HAS" "It's newer than $NEEDS_APPLOAD, the version this app was tested with."
 	fi
-	[ -n "$(is folder)" ] || bad "AppLoad's folder is missing" "Open AppLoad once on the tablet, then run this again."
+	[ -n "$(is folder)" ] || good "AppLoad has no apps yet. Its folder will be made."
 	[ -n "$(is loaded)" ] || unsure "AppLoad isn't running" "Installing works, but start XOVI before you look for the app. A restart of the tablet can stop it."
 fi
 
@@ -124,7 +147,7 @@ fi
 echo "Copying it to the tablet"
 # into a folder beside AppLoad's, checked there, and only then put in place
 tablet "rm -rf /home/root/readest-lite.install && mkdir /home/root/readest-lite.install && tar -xz -C /home/root/readest-lite.install" < "$T/$FILE" &&
-	tablet "cd /home/root/readest-lite.install/readest-lite && sha256sum -c SHA256SUMS > /dev/null && rm -rf $APPS/readest-lite && mv /home/root/readest-lite.install/readest-lite $APPS/ && rmdir /home/root/readest-lite.install && echo done" < /dev/null > "$T/end"
+	tablet "cd /home/root/readest-lite.install/readest-lite && sha256sum -c SHA256SUMS > /dev/null && mkdir -p $APPS && rm -rf $APPS/readest-lite && mv /home/root/readest-lite.install/readest-lite $APPS/ && rmdir /home/root/readest-lite.install && echo done" < /dev/null > "$T/end"
 if [ "$(cat "$T/end" 2>/dev/null)" != done ]; then
 	tablet "rm -rf /home/root/readest-lite.install" < /dev/null
 	echo "The copy didn't finish. Run this again."

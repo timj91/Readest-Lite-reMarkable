@@ -36,7 +36,14 @@ The script connects to the tablet and checks:
 
 Each line reads `OK`, `UNSURE`, or `STOP`. With a `STOP`, nothing is installed. Otherwise the script asks, downloads the file for the tablet from the release, compares its checksum, copies it to the tablet, verifies every file there, and only then puts it in place.
 
-`sh install.sh --check` runs only the checks. `sh install.sh root@ADDRESS` uses another address than the USB one. A name from `~/.ssh/config` works too.
+If the tablet accepts an SSH key, the script uses it. Otherwise it asks for the password, once. If `~/.ssh/config` has names for the USB address, the script finds the one that belongs to the connected tablet.
+
+| Command | Use |
+| --- | --- |
+| `sh install.sh --check` | Only runs the checks |
+| `sh install.sh NAME` | Uses a name from `~/.ssh/config` |
+| `sh install.sh -i ~/.ssh/KEY` | Uses this SSH key |
+| `sh install.sh root@ADDRESS` | Uses another address than the USB one |
 
 Then open AppLoad on the tablet, tap **Reload**, and tap **Readest Lite**.
 
@@ -44,10 +51,10 @@ Then open AppLoad on the tablet, tap **Reload**, and tap **Readest Lite**.
 
 For Windows, or without the script.
 
-**1. Check the tablet.** AppLoad's folder should be listed, and 500 MB should be free.
+**1. Check the tablet.** AppLoad should be listed, and 500 MB should be free.
 
 ```sh
-ssh root@10.11.99.1 'df -h /home; ls /home/root/xovi/exthome/appload'
+ssh root@10.11.99.1 'df -h /home; ls /home/root/xovi/extensions.d/appload.so'
 ```
 
 **2. Download** the file from [Releases](https://github.com/timj91/Readest-Lite-reMarkable/releases). Its name should still end in `.tar.gz`. If Safari unpacked it, turn off **Open "safe" files after downloading** in Safari's settings, and download it again.
@@ -60,14 +67,14 @@ ssh root@10.11.99.1 'df -h /home; ls /home/root/xovi/exthome/appload'
 **3. Copy the app.** On the reMarkable 1 and 2, use the other file name.
 
 ```sh
-ssh root@10.11.99.1 'tar -xz -C /home/root/xovi/exthome/appload' < readest-lite-paper-pro.tar.gz
+ssh root@10.11.99.1 'mkdir -p /home/root/xovi/exthome/appload && tar -xz -C /home/root/xovi/exthome/appload' < readest-lite-paper-pro.tar.gz
 ```
 
 In PowerShell, `<` doesn't work. Copy the file, then unpack it:
 
 ```powershell
 scp -O readest-lite-paper-pro.tar.gz root@10.11.99.1:/home/root/
-ssh root@10.11.99.1 'tar -xzf /home/root/readest-lite-paper-pro.tar.gz -C /home/root/xovi/exthome/appload && rm /home/root/readest-lite-paper-pro.tar.gz'
+ssh root@10.11.99.1 'mkdir -p /home/root/xovi/exthome/appload && tar -xzf /home/root/readest-lite-paper-pro.tar.gz -C /home/root/xovi/exthome/appload && rm /home/root/readest-lite-paper-pro.tar.gz'
 ```
 
 **4. Verify the files.** Every line should end in `OK`.

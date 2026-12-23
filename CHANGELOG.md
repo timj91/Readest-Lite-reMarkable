@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.2
+
+Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0. The program is the same as in 0.1.0.
+
+- `install.sh` uses an SSH key when the tablet accepts one, and finds the connected tablet by its name in `~/.ssh/config`. It asks for a password only when no key works.
+- `install.sh` works when AppLoad has no apps yet. It makes the folder for them.
+
 ## 0.1.1
 
 Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0. The program is the same as in 0.1.0.

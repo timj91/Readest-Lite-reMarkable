@@ -1,6 +1,6 @@
 {
  "counts": {
-  "pass": 104,
+  "pass": 105,
   "FAIL": 0,
   "skip": 0
  },
@@ -456,14 +456,21 @@
   [
    "test_9_install.Install.test_it_installs_and_updates",
    "pass",
-   0.4,
+   0.6,
    "",
    ""
   ],
   [
    "test_9_install.Install.test_it_stops_when_the_tablet_is_not_ready",
    "pass",
-   0.5,
+   0.6,
+   "",
+   ""
+  ],
+  [
+   "test_9_install.Install.test_it_uses_an_ssh_key",
+   "pass",
+   0.6,
    "",
    ""
   ],

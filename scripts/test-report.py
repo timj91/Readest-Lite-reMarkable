@@ -72,6 +72,7 @@ GROUPS = [
   'test_closing_during_the_first_listing_loses_no_books': 'Closing the app while the library is still loading loses no books'}),
  ('test_9_install', 'The install script', {
   'test_it_stops_when_the_tablet_is_not_ready': 'It recognizes the tablet, the OS, AppLoad and its version, and an open app, and stops without a change when something is wrong',
+  'test_it_uses_an_ssh_key': 'It uses an SSH key, finds the connected tablet by its name in the SSH settings, and asks for a password only when no key works',
   'test_it_installs_and_updates': 'It installs and updates, refuses a damaged download, and leaves the library and other apps alone'}),
  ('test_9_wifi', 'Wi-Fi', {
   'test_opening_a_book_turns_it_on_syncs_and_turns_it_off': 'Opening a book turns Wi-Fi on, syncs, and turns it off',

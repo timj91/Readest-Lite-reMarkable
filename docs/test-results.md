@@ -4,9 +4,9 @@ Every test, with its result in the last full run, in an emulator. See [Testing](
 
 | Screen | Passed | Failed | Skipped |
 | --- | --- | --- | --- |
-| Move | 104 of 104 | 0 | 0 |
-| Paper Pro | 104 of 104 | 0 | 0 |
-| reMarkable 1 and 2 | 104 of 104 | 0 | 0 |
+| Move | 105 of 105 | 0 | 0 |
+| Paper Pro | 105 of 105 | 0 | 0 |
+| reMarkable 1 and 2 | 105 of 105 | 0 | 0 |
 
 "Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#automated-suite).
 
@@ -142,6 +142,7 @@ Source: [`tests/test_7_sync.py`](../tests/test_7_sync.py)
 | Test | Move | Paper Pro | reMarkable 1 and 2 |
 | --- | --- | --- | --- |
 | It recognizes the tablet, the OS, AppLoad and its version, and an open app, and stops without a change when something is wrong | Passed | Passed | Passed |
+| It uses an SSH key, finds the connected tablet by its name in the SSH settings, and asks for a password only when no key works | Passed | Passed | Passed |
 | It installs and updates, refuses a damaged download, and leaves the library and other apps alone | Passed | Passed | Passed |
 
 Source: [`tests/test_9_install.py`](../tests/test_9_install.py)

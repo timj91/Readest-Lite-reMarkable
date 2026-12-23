@@ -12,9 +12,9 @@ The suite runs the released program on a Linux computer, in an emulator of the t
 
 Each test operates the app through its interface, then checks the picture on the screen, the saved files, and what reached the server.
 
-There are 104 tests. **[Results for each test](test-results.md)**
+There are 105 tests. **[Results for each test](test-results.md)**
 
-Version 0.1.1 has the same program as 0.1.0. The tests for starting, closing, Wi-Fi, installing, and the package were run on the new version. The others are from 0.1.0.
+Versions 0.1.1 and 0.1.2 have the same program as 0.1.0. The tests for starting, closing, Wi-Fi, and the package were run on 0.1.1, and the ones for installing on 0.1.2. The others are from 0.1.0.
 
 Some tests failed at first and passed when run again:
 
