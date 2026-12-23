@@ -34,12 +34,13 @@ PDF files and handwriting are not supported. See [known gaps](docs/known-gaps.md
 | Tablet | Status |
 | --- | --- |
 | reMarkable Paper Pro Move ("Move" below) | Tested on the device, OS 3.29. |
+| reMarkable Paper Pro | Built and tested in an emulator only. |
 | reMarkable 2 | Built and tested in an emulator only. |
 | reMarkable 1 | Built and tested in an emulator only. |
 
 ## Requirements
 
-1. **Developer mode**, on the Move. **Turning it on erases the tablet.** See [reMarkable's instructions](https://developer.remarkable.com/documentation/developer-mode). The reMarkable 1 and 2 don't need it.
+1. **Developer mode**, on the Paper Pro and the Move. **Turning it on erases the tablet.** See [reMarkable's instructions](https://developer.remarkable.com/documentation/developer-mode). The reMarkable 1 and 2 don't need it.
 2. **AppLoad 0.6.0**, installed with [reManager](https://github.com/rmitchellscott/reManager) (Mac, Windows, Linux, Android) or [Vellum](https://github.com/vellum-dev/vellum-cli) (command line).
 3. **A USB connection.** The tablet's SSH password is under Settings, General, Help, Copyrights and licenses.
 
@@ -49,7 +50,7 @@ PDF files and handwriting are not supported. See [known gaps](docs/known-gaps.md
 2. Open a terminal in the download folder and run one of these:
 
    ```sh
-   # Move
+   # Paper Pro and Move
    ssh root@10.11.99.1 'tar -xz -C /home/root/xovi/exthome/appload' < readest-lite-move.tar.gz
    ```
 

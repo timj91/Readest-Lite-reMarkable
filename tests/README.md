@@ -3,7 +3,7 @@
     APPLOAD_SRC=path/to/rm-appload python3 run.py --out ~/lite-tests
 
 It runs as root on a Linux PC, never on the tablet. `run.py` lists what it needs. Each test has its
-own network and `/tmp`, so nothing reaches Readest's servers. Expect about 20 minutes for one model. `--model` takes `'Paper Pro Move'` (the default), `'reMarkable 2'`, and `'reMarkable 1'`.
+own network and `/tmp`, so nothing reaches Readest's servers. Expect about 20 minutes for one model. `--model` takes `'Paper Pro Move'` (the default), `'Paper Pro'`, `'reMarkable 2'`, and `'reMarkable 1'`.
 
 - `standin.py`: plays AppLoad 0.6.0, its faults included. It sends touch, pen and buttons, and fails a test if the app breaks AppLoad's protocol or changes a pixel without announcing it. It has every model's screen, processor and message layout.
 - `cloud.py`, `sync-server.mjs`: a local Readest server that runs Readest's own sync code (`server-src`) over a database in memory.

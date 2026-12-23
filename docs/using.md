@@ -19,10 +19,15 @@ scp -O "Book.epub" root@10.11.99.1:/home/root/readest-lite/Import/
 | Turn the page | Tap or swipe |
 | Show the menus | Tap the top edge |
 | Highlight | Hold and drag with a finger or the pen, then tap a color |
-| Return to the library | Tap the X |
+| Return to the library | Move: tap the X. Paper Pro: tap the library button at the top left |
 | Clear ghosting | Touch the screen with five fingers |
 
-**Two columns.** Set in Settings, Layout. Suggested values for the Move: left and right margins 20, maximum column width 220.
+**Two columns.** Set in Settings, Layout. Suggested values:
+
+| | Left and right margins | Maximum column width |
+| --- | --- | --- |
+| Move | 20 | 220 |
+| Paper Pro | 36 | 420 |
 
 ## Custom fonts
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The program, as one file that needs no libraries from the tablet.
-#   scripts/build-app.sh arm64     Paper Pro Move
+#   scripts/build-app.sh arm64     Paper Pro, Paper Pro Move
 #   scripts/build-app.sh arm32     reMarkable 1, reMarkable 2
 # Follows apps/readest-lite/scripts/build-kindle.sh, which made the first one for the Kindle.
 # FreeType, pixman and cairo are built once from Debian's copies of their sources, into build/.

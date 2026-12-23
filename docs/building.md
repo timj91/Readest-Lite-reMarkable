@@ -14,7 +14,7 @@ From the root of the repository:
 scripts/fetch.sh              # downloads Readest and applies the patches
 scripts/build-frontend.sh     # builds the interface
 
-scripts/build-app.sh arm64    # Move
+scripts/build-app.sh arm64    # Paper Pro and Move
 scripts/package.sh arm64
 
 scripts/build-app.sh arm32    # reMarkable 1 and 2

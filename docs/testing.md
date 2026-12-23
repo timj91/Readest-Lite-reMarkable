@@ -14,9 +14,9 @@ Each test operates the app through its interface, then checks the picture on the
 
 There are 103 tests. **[Results for each test](test-results.md)**
 
-One test, a book download that is cut off and retried, failed once in an earlier full run, while the computer was under heavy load. It then passed 16 times in a row. The cause was not found.
+In the Paper Pro run, one test, a book download that is cut off and retried, failed once while the computer was under heavy load. It then passed 16 times in a row. The cause was not found.
 
-In the reMarkable 1 and 2 run, four tests failed at first because the tests assumed the Move's screen. The tests were corrected, and the app wasn't changed. They are marked "second run" in the results.
+In the reMarkable 1 and 2 run, four tests failed at first because the tests assumed the Move's screen. The tests were corrected, and the app wasn't changed. All five are marked "second run" in the results.
 
 ## Checking the suite
 
@@ -66,7 +66,7 @@ Device testing found five problems that the suite had missed. All are fixed. Eac
 
 ## Not tested
 
-- The reMarkable 1 and 2 on a device. They are built and tested in an emulator only, at their screen size and on a 32-bit processor.
+- The Paper Pro and the reMarkable 1 and 2 on a device. They are built and tested in an emulator only, each at its own screen size.
 - Battery use.
 
 ## Running the suite
@@ -79,4 +79,4 @@ cd tests
 sudo APPLOAD_SRC=../rm-appload python3 run.py --app ../dist/move/readest-lite --out ~/lite-tests
 ```
 
-One run takes about 20 minutes. For the reMarkable 1 and 2, add `--model 'reMarkable 2'`, use `../dist/rm1-rm2/readest-lite`, and install `g++-arm-linux-gnueabihf`. `-k sync` runs only the tests with "sync" in their name.
+One run takes about 20 minutes. For the Paper Pro, add `--model 'Paper Pro'`. For the reMarkable 1 and 2, add `--model 'reMarkable 2'`, use `../dist/rm1-rm2/readest-lite`, and install `g++-arm-linux-gnueabihf`. `-k sync` runs only the tests with "sync" in their name.

@@ -21,6 +21,6 @@
 
 ## Not tested
 
-- The reMarkable 1 and 2, on a device.
+- The Paper Pro and the reMarkable 1 and 2, on a device.
 - Battery use over time.
 - OS versions other than 3.29.

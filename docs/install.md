@@ -7,7 +7,7 @@ For a Mac or Linux terminal, or PowerShell on Windows.
 
 ## Before installing
 
-**Developer mode.** Required on the Move. It erases the tablet, reduces its security, and shows a warning at every start. Sync the tablet first, and read [reMarkable's documentation](https://developer.remarkable.com/documentation/developer-mode). The reMarkable 1 and 2 don't have or need it.
+**Developer mode.** Required on the Paper Pro and the Move. It erases the tablet, reduces its security, and shows a warning at every start. Sync the tablet first, and read [reMarkable's documentation](https://developer.remarkable.com/documentation/developer-mode). The reMarkable 1 and 2 don't have or need it.
 
 **AppLoad 0.6.0.** Requires OS 3.28 or 3.29. Install it with [reManager](https://github.com/rmitchellscott/reManager) or [Vellum](https://github.com/vellum-dev/vellum-cli), following their instructions. Open AppLoad once to confirm that it works.
 
@@ -21,7 +21,7 @@ For a Mac or Linux terminal, or PowerShell on Windows.
 
 | Tablet | File |
 | --- | --- |
-| Move | `readest-lite-move.tar.gz` |
+| Paper Pro, Move | `readest-lite-move.tar.gz` |
 | reMarkable 1, reMarkable 2 | `readest-lite-rm1-rm2.tar.gz` |
 
 **2. Check the space.** 500 MB should be free, and AppLoad's folder should be listed.
@@ -92,7 +92,7 @@ Nothing else is changed.
 ssh root@10.11.99.1 'tail -50 /home/root/readest-lite/readest-lite.log'
 ```
 
-**"Connection reset by peer".** Some mod installers cause the Move to lose its SSH host key. Restart the tablet, enter the passcode, and try again.
+**"Connection reset by peer".** Some mod installers cause a Paper Pro or Move to lose its SSH host key. Restart the tablet, enter the passcode, and try again.
 
 **The connection times out.** Turn off any VPN on the computer.
 

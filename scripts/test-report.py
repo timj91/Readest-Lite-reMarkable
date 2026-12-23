@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Writes docs/test-results.md from the suite's results:
-    scripts/test-report.py 'Move=tests/results/move.json' 'reMarkable 1 and 2=tests/results/rm1-rm2.json' > docs/test-results.md
+    scripts/test-report.py 'Move=tests/results/move.json' 'Paper Pro=tests/results/paper-pro.json' 'reMarkable 1 and 2=tests/results/rm1-rm2.json' > docs/test-results.md
 Fails if a test has no description here, or a description has no test."""
 import json, sys
 
