@@ -1108,7 +1108,7 @@ index 0000000..6b3bfbc
 +    }
 +}
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
-index b74d074..5d3b537 100644
+index b74d074..c91259c 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 @@ -395,6 +395,8 @@ impl BlitzWebview {
@@ -1120,7 +1120,94 @@ index b74d074..5d3b537 100644
                          crate::display::Input::Close => Message::Exit(0),
                      });
                  },
-@@ -895,7 +897,10 @@ impl BlitzWebview {
+@@ -583,20 +585,13 @@ impl BlitzWebview {
+ 
+     /// One loop turn: resources, due timers, a due tap, then a paint if anything changed.
+     pub fn tick(&mut self) {
+-        let Some(doc) = self.doc.as_mut() else { return };
++        if self.doc.is_none() {
++            return;
++        }
+         let t_start = t_ms();
+         // One animation time for the turn's tasks, their layout reads and its frame.
+         blitz_qjs_script::advance_animation_time();
+-        let queue = std::mem::take(&mut *self.net.0.lock().unwrap());
+-        for (req, handler) in queue {
+-            let url = req.url.to_string();
+-            match get_sync(&self.ops.protocols, &self.ops.blobs, &self.label, &req.url) {
+-                Some(b) => handler.bytes(url, Bytes::from(b)),
+-                None => handler.error(url, "not found".into()),
+-            }
+-            self.dirty = true;
+-            cause(&mut self.causes, 'n');
+-        }
++        self.fetch(Duration::MAX);
+         let t_net = t_ms();
+         if std::mem::take(&mut self.input) {
+             if self
+@@ -615,7 +610,7 @@ impl BlitzWebview {
+                 && self.visible.load(std::sync::atomic::Ordering::Relaxed)
+             {
+                 let now = Instant::now();
+-                let next_timer = doc.next_timer_deadline();
++                let next_timer = self.doc.as_ref().and_then(QjsDocument::next_timer_deadline);
+                 if should_paint(Some(now), next_timer, true, now) {
+                     self.paint();
+                 }
+@@ -869,8 +864,42 @@ impl BlitzWebview {
+         }
+     }
+ 
++    /// Answers the page's requests for images, stylesheets and fonts, until they have taken
++    /// `within`. Whether there were any.
++    fn fetch(&mut self, within: Duration) -> bool {
++        let t = Instant::now();
++        let queue = std::mem::take(&mut *self.net.0.lock().unwrap());
++        let some = !queue.is_empty();
++        let mut later = Vec::new();
++        for (req, handler) in queue {
++            if t.elapsed() > within {
++                later.push((req, handler));
++                continue;
++            }
++            let url = req.url.to_string();
++            match get_sync(&self.ops.protocols, &self.ops.blobs, &self.label, &req.url) {
++                Some(b) => handler.bytes(url, Bytes::from(b)),
++                None => handler.error(url, "not found".into()),
++            }
++            self.dirty = true;
++            cause(&mut self.causes, 'n');
++        }
++        self.net.0.lock().unwrap().splice(0..0, later);
++        some
++    }
++
+     fn paint(&mut self) {
+-        let Some(doc) = self.doc.as_mut() else { return };
++        if self.paint_frame() {
++            // The page hears of the images that came with the frame at the next one's layout.
++            self.dirty = true;
++        }
++    }
++
++    /// Whether images came with the frame.
++    fn paint_frame(&mut self) -> bool {
++        let Some(doc) = self.doc.as_mut() else {
++            return false;
++        };
+         let t = Instant::now();
+         doc.inner_mut().resolve(blitz_qjs_script::animation_time());
+         let damaged = doc.inner_mut().take_damage();
+@@ -887,7 +916,7 @@ impl BlitzWebview {
+                     );
+                 }
+                 self.after_frame();
+-                return;
++                return false;
+             }
+             cause(&mut self.causes, 's');
+         }
+@@ -895,15 +924,27 @@ impl BlitzWebview {
          // ResizeObserver callbacks see the new layout, as in a browser between layout and paint.
          // If they changed the page, it is about to change again: paint once that settles (they
          // only fire on size changes, so this ends). If not, this layout is the frame's.
@@ -1132,6 +1219,52 @@ index b74d074..5d3b537 100644
              self.report_js();
              let changed =
                  |f: &std::sync::atomic::AtomicBool| f.load(std::sync::atomic::Ordering::Relaxed);
+             if changed(&self.redraw.0) || changed(&self.redraw.1) {
+-                return;
++                return false;
+             }
+         }
+-        let Some(doc) = self.doc.as_mut() else { return };
++        // The images of what this frame shows, which are all files here, come with it. Left to the
++        // next turn they would be a second refresh of the screen, after all the work the page has
++        // queued by then (the library's covers, 0.7 s after its shelves).
++        let images = self.fetch(IMAGES_WITH_FRAME);
++        let Some(doc) = self.doc.as_mut() else {
++            return false;
++        };
++        if images {
++            doc.inner_mut().resolve(blitz_qjs_script::animation_time());
++        }
+         let layout_ms = t.elapsed().as_secs_f64() * 1000.0;
+         // The frame's drawing commands. When they draw what the last frame's did, the page looks
+         // as it did (a section preloaded out of sight, a style written where it doesn't show, the
+@@ -934,7 +975,7 @@ impl BlitzWebview {
+             self.dirty = false;
+             self.dirty_since = None;
+             self.after_frame();
+-            return;
++            return images;
+         }
+         // Over the last frame, only where the commands changed (a spinner's turn: a box ~120 px
+         // square of a Kindle's 1072×1448 screen, whose whole raster takes ~85 ms there).
+@@ -1056,6 +1097,7 @@ impl BlitzWebview {
+         self.dirty_since = None;
+         self.last_paint = Some(Instant::now());
+         self.after_frame();
++        images
+     }
+ 
+     /// After a frame, painted or the same as the last: keep painting only while something
+@@ -1117,6 +1159,9 @@ enum Touch {
+     Up,
+ }
+ 
++/// How long a frame waits for the images it shows.
++const IMAGES_WITH_FRAME: Duration = Duration::from_millis(300);
++
+ /// How long a scripted `hold:` keeps its finger down: past Chromium's long-press time (500 ms).
+ const HOLD_MS: u64 = 700;
+ 
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs
 new file mode 100644
 index 0000000..334960f
@@ -1825,7 +1958,7 @@ index 393f160..02b9876 100644
      "turso:default",
      "fs:default",
 diff --git a/apps/readest-lite/src-tauri/src/main.rs b/apps/readest-lite/src-tauri/src/main.rs
-index 4051b19..b291b64 100644
+index 4051b19..7cf2353 100644
 --- a/apps/readest-lite/src-tauri/src/main.rs
 +++ b/apps/readest-lite/src-tauri/src/main.rs
 @@ -182,6 +182,45 @@ fn plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
@@ -1883,7 +2016,7 @@ index 4051b19..b291b64 100644
              transfer::download_file,
              transfer::upload_file,
              epub_parser::parse_epub_metadata,
-@@ -236,6 +277,11 @@ fn main() {
+@@ -236,6 +277,16 @@ fn main() {
                  let ua = format!("Mozilla/5.0 (Linux; Readest Lite; {device}) Blitz QuickJS");
                  script.push_str(&format!(" navigator.userAgent = {};", serde_json::to_string(&ua)?));
              }
@@ -1891,6 +2024,11 @@ index 4051b19..b291b64 100644
 +            // (`__READEST_WIFI`).
 +            if tauri_runtime_blitz::wifi::managed() {
 +                script.push_str(" window.__READEST_WIFI = true;");
++            }
++            // READEST_LITE_PORT, set when building for the reMarkable ("Readest Lite for reMarkable
++            // 0.1.4"): what the About window names under Readest's own version (`__READEST_PORT`).
++            if let Some(port) = option_env!("READEST_LITE_PORT") {
++                script.push_str(&format!(" window.__READEST_PORT = {};", serde_json::to_string(port)?));
 +            }
              // READEST_LITE_NO_KEYBOARD, set when building for the Kindle, which has no keyboard for
              // apps to use: Readest shows its own (`__READEST_NO_KEYBOARD`).

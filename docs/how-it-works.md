@@ -37,6 +37,7 @@ The changes are in [`patches/`](../patches), on top of one fixed version of Read
 | `01-tablet.patch` | AppLoad window, touch, pen, Wi-Fi, and scrolling (Rust, JavaScript) |
 | `02-sync.patch` | Sync for a tablet that is mostly offline (TypeScript) |
 | `03-eink.patch` | Colors, messages, and scrollbars on e-ink (TypeScript) |
+| `04-library.patch` | A faster return to the library, and the version in the About window (TypeScript) |
 
 All other code is Readest's, unchanged.
 

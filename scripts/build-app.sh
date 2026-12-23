@@ -126,6 +126,8 @@ export CARGO_TARGET_DIR=$WORK/target   # off the host build's target/ lock
 
 # AppLoad gives apps no keyboard, so Readest shows its own (src-tauri/src/main.rs).
 export READEST_LITE_NO_KEYBOARD=1
+# What the About window shows under Readest's version.
+export READEST_LITE_PORT="Readest Lite for reMarkable $(sed -n 's/^VERSION=//p' "$ROOT/scripts/install.sh")"
 
 # No default features: `system-fonts` is fontconfig, and Lite's fonts come from BLITZ_FONTS.
 cd "$LITE"

@@ -1,0 +1,173 @@
+diff --git a/apps/readest-app/src/__tests__/utils/keepUnchanged.test.ts b/apps/readest-app/src/__tests__/utils/keepUnchanged.test.ts
+new file mode 100644
+index 0000000..12e45e8
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/utils/keepUnchanged.test.ts
+@@ -0,0 +1,25 @@
++import { describe, expect, it } from 'vitest';
++import { keepUnchanged } from '@/utils/keepUnchanged';
++
++describe('keepUnchanged', () => {
++  const current = { version: 1, view: { eink: true }, shelves: [{ id: 'default' }] };
++
++  it('gives back the same object when a fresh copy says the same', () => {
++    expect(keepUnchanged(current, structuredClone(current))).toBe(current);
++  });
++
++  it('takes a changed value and keeps the others', () => {
++    const next = keepUnchanged(current, { ...structuredClone(current), view: { eink: false } });
++    expect(next).not.toBe(current);
++    expect(next.view).toEqual({ eink: false });
++    expect(next.shelves).toBe(current.shelves);
++  });
++
++  it('notices a value that is gone, and one that is new', () => {
++    const { version, ...fewer } = structuredClone(current);
++    expect(version).toBe(1);
++    expect(keepUnchanged(current as Partial<typeof current>, fewer)).toEqual(fewer);
++    const more = { ...structuredClone(current), extra: 1 };
++    expect(keepUnchanged(current as typeof more, more)).toEqual(more);
++  });
++});
+diff --git a/apps/readest-app/src/app/library/components/BookshelfStream.tsx b/apps/readest-app/src/app/library/components/BookshelfStream.tsx
+index 392715d..1123641 100644
+--- a/apps/readest-app/src/app/library/components/BookshelfStream.tsx
++++ b/apps/readest-app/src/app/library/components/BookshelfStream.tsx
+@@ -336,6 +336,9 @@ const VirtuosoShelf = ({
+   const [restore] = useState(() => {
+     const saved = scrollKey === undefined ? undefined : savedScrollStates.get(scrollKey);
+     if (!saved) return {};
++    // With nothing to scroll back to, Virtuoso would still keep the rows hidden for the four
++    // frames it takes to get there.
++    if (saved.state.scrollTop <= 0) return {};
+     return saved.rowKeys === rowKeys
+       ? { state: saved.state }
+       : { scrollTop: saved.state.scrollTop };
+diff --git a/apps/readest-app/src/app/library/page.tsx b/apps/readest-app/src/app/library/page.tsx
+index 4e3775c..1b9f2bc 100644
+--- a/apps/readest-app/src/app/library/page.tsx
++++ b/apps/readest-app/src/app/library/page.tsx
+@@ -55,6 +55,7 @@ import { useThemeStore } from '@/store/themeStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { useShallow } from 'zustand/react/shallow';
+ import { useLibraryStore } from '@/store/libraryStore';
++import { keepUnchanged } from '@/utils/keepUnchanged';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
+ import { useLibraryGamepad } from './hooks/useLibraryGamepad';
+@@ -806,8 +807,11 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
+     const loadingTimeout = hasCachedLibrary ? null : setTimeout(() => setLoading(true), 500);
+     const initLibrary = async () => {
+       const appService = await envConfig.getAppService();
+-      const settings = await appService.loadSettings();
+-      setSettings(settings);
++      const inStore = useSettingsStore.getState().settings;
++      const settings = keepUnchanged(inStore, await appService.loadSettings());
++      // Back from the reader nothing has changed as a rule, and setting them again would draw
++      // every shelf twice.
++      if (settings !== inStore) setSettings(settings);
+ 
+       // Re-grant fs_scope / asset_protocol_scope for every external
+       // library folder the user registered in a previous session, so
+diff --git a/apps/readest-app/src/app/library/utils/libraryUtils.ts b/apps/readest-app/src/app/library/utils/libraryUtils.ts
+index 0d707b1..3b66cea 100644
+--- a/apps/readest-app/src/app/library/utils/libraryUtils.ts
++++ b/apps/readest-app/src/app/library/utils/libraryUtils.ts
+@@ -627,6 +627,9 @@ const getTitleSortValue = (book: Book): string => stripLeadingArticle(formatTitl
+ // An undated book sorts as the oldest, against books and groups alike.
+ const UNDATED_PUBLISHED = '0001-01-01';
+ 
++// Sorting asks for these thousands of times, and a number needs no Date made to read it.
++const toTime = (at: number): number => (typeof at === 'number' ? at : new Date(at).getTime());
++
+ const compareBookByKey = (
+   a: Book,
+   b: Book,
+@@ -646,9 +649,9 @@ const compareBookByKey = (
+         uiLanguage || navigator.language,
+       );
+     case LibrarySortByType.Updated:
+-      return new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
++      return toTime(a.updatedAt) - toTime(b.updatedAt);
+     case LibrarySortByType.Created:
+-      return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
++      return toTime(a.createdAt) - toTime(b.createdAt);
+     case LibrarySortByType.Format:
+       return a.format.localeCompare(b.format, uiLanguage || navigator.language);
+     case LibrarySortByType.Progress:
+@@ -696,7 +699,7 @@ const compareBookByKey = (
+       return aTime - bTime;
+     }
+     default:
+-      return new Date(a.updatedAt).getTime() - new Date(b.updatedAt).getTime();
++      return toTime(a.updatedAt) - toTime(b.updatedAt);
+   }
+ };
+ 
+diff --git a/apps/readest-app/src/components/AboutWindow.tsx b/apps/readest-app/src/components/AboutWindow.tsx
+index 0927cad..163898a 100644
+--- a/apps/readest-app/src/components/AboutWindow.tsx
++++ b/apps/readest-app/src/components/AboutWindow.tsx
+@@ -16,6 +16,13 @@ import LegalLinks from './LegalLinks';
+ import Dialog from './Dialog';
+ import Link from './Link';
+ 
++declare global {
++  interface Window {
++    /** The name and version of the build this is, where that isn't Readest's own. */
++    __READEST_PORT?: string;
++  }
++}
++
+ export const setAboutDialogVisible = (visible: boolean) => {
+   const dialog = document.getElementById('about_window');
+   if (dialog) {
+@@ -131,13 +138,16 @@ export const AboutWindow = () => {
+     setUpdateStatus(null);
+   };
+ 
++  const port = typeof window === 'undefined' ? undefined : window.__READEST_PORT;
+   const versionInfo = `${_('Version {{version}}', { version: getAppVersion() })} (${browserInfo})`;
+ 
+   // Mobile users can't select the version string to paste it into a bug
+   // report (#5285), so tapping the label copies it. The label itself stays
+   // localized; the copied string is locale-neutral and names the app first.
+   const handleCopyVersion = async () => {
+-    const copied = await writeTextToClipboard(`Readest ${getAppVersion()} (${browserInfo})`);
++    const copied = await writeTextToClipboard(
++      `${port ? `${port}, ` : ''}Readest ${getAppVersion()} (${browserInfo})`,
++    );
+     if (!copied) return;
+     eventDispatcher.dispatch('toast', {
+       type: 'info',
+@@ -170,6 +180,7 @@ export const AboutWindow = () => {
+                 onClick={handleCopyVersion}
+               >
+                 {versionInfo}
++                {port && <span className='block'>{port}</span>}
+               </button>
+             </div>
+             <div className='my-1 h-5'>
+diff --git a/apps/readest-app/src/utils/keepUnchanged.ts b/apps/readest-app/src/utils/keepUnchanged.ts
+new file mode 100644
+index 0000000..6f2da85
+--- /dev/null
++++ b/apps/readest-app/src/utils/keepUnchanged.ts
+@@ -0,0 +1,17 @@
++/**
++ * `next`, with every top-level value that says the same as in `current` replaced by the one already
++ * there, and `current` itself when nothing changed. Reading a file again gives new objects each
++ * time, and whatever is worked out from them is worked out again.
++ */
++export const keepUnchanged = <T extends object>(current: T, next: T): T => {
++  const kept = { ...next };
++  let same = Object.keys(current).length === Object.keys(next).length;
++  for (const key of Object.keys(next) as (keyof T)[]) {
++    if (key in current && JSON.stringify(current[key]) === JSON.stringify(next[key])) {
++      kept[key] = current[key];
++    } else {
++      same = false;
++    }
++  }
++  return same ? current : kept;
++};

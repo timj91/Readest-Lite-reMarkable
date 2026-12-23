@@ -7,7 +7,7 @@
 # It uses your SSH key if the tablet knows it, and otherwise asks for the password, once.
 # It takes the download from the folder it's in, or else from GitHub. Nothing on the tablet changes
 # before the question, and books, settings, and highlights are kept.
-VERSION=0.1.3
+VERSION=0.1.4
 SITE=${INSTALL_SITE:-https://github.com/timj91/Readest-Lite-reMarkable/releases/download/v$VERSION}
 APPS=/home/root/xovi/exthome/appload
 NEEDS_APPLOAD=0.6.0
