@@ -38,6 +38,12 @@ PDF files and handwriting are not supported. See [known gaps](docs/known-gaps.md
 | reMarkable 2 | Built and tested in an emulator only. |
 | reMarkable 1 | Built and tested in an emulator only. |
 
+## Readest version
+
+Based on Readest 0.12.26 (November 26, 2026) plus the 640 changes that followed it, up to commit [`7263d489b`](https://github.com/readest/readest/commit/7263d489bb65f05876dd38b158a29e2236e398c3) (December 22, 2026). Readest Lite was added to Readest after 0.12.26 and isn't in a numbered Readest release yet.
+
+This port will follow Readest as it gains features. [`READEST_VERSION`](READEST_VERSION) holds the exact commit, and the [changes](CHANGELOG.md) list it for each release. See [updating to a newer Readest](docs/building.md#updating-to-a-newer-readest).
+
 ## Requirements
 
 1. **Developer mode**, on the Paper Pro and the Move. **Turning it on erases the tablet.** See [reMarkable's instructions](https://developer.remarkable.com/documentation/developer-mode). The reMarkable 1 and 2 don't need it.

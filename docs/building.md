@@ -43,6 +43,13 @@ Edit the files in `readest/`, build, and run [the tests](testing.md#running-the-
 cd readest && git diff > my-change.patch
 ```
 
+## Updating to a newer Readest
+
+1. Put the new commit in `READEST_VERSION`, remove `readest/`, and run `scripts/fetch.sh`. It stops at a patch that no longer applies.
+2. Resolve the conflicts in `readest/`, and write the patches again with `git diff`.
+3. Build both versions, and run [the suite](testing.md#running-the-suite) for every model.
+4. Update the Readest version in the README and the changelog.
+
 ## Publishing a release
 
 1. Build, test, and package both versions, and run `scripts/source-archive.sh`.
