@@ -34,7 +34,7 @@ PDF files and handwriting are not supported. See [known gaps](docs/known-gaps.md
 | Tablet | Status |
 | --- | --- |
 | reMarkable Paper Pro Move ("Move" below) | Tested on the device, OS 3.29. |
-| reMarkable Paper Pro | Built and tested in an emulator only. |
+| reMarkable Paper Pro | Tested on the device, OS 3.29. |
 | reMarkable 2 | Built and tested in an emulator only. |
 | reMarkable 1 | Built and tested in an emulator only. |
 

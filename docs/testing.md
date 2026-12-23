@@ -61,8 +61,10 @@ Checked by hand on a reMarkable Paper Pro Move with OS 3.29:
 | Flight mode respected, changes kept | Passed |
 | Whole library copied from a Mac, then signed in | Passed |
 | Reading position synced to an iPhone | Passed |
-| Wi-Fi off, asleep, and out of range | Not yet checked |
+| Wi-Fi off, asleep, and out of range | Passed |
 | Battery use over a week | Not yet checked |
+
+On a reMarkable Paper Pro with OS 3.29, 0.1.3 was installed with `install.sh` and used. It works. The checks above were not repeated one by one.
 
 Device testing found five problems that the suite had missed. All are fixed. Each now has a test, except the highlight colors, which were chosen on the device:
 
@@ -74,7 +76,7 @@ Device testing found five problems that the suite had missed. All are fixed. Eac
 
 ## Not tested
 
-- The Paper Pro and the reMarkable 1 and 2 on a device. They are built and tested in an emulator only, each at its own screen size.
+- The reMarkable 1 and 2 on a device. They are built and tested in an emulator only, each at its own screen size.
 - Battery use.
 
 ## Running the suite
