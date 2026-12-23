@@ -1,0 +1,77 @@
+# Usage
+
+## Adding books
+
+**From a Readest account.** In the library, open the menu and tap **Sign In**. Sign in with email and password, or scan the QR code with a device that's already signed in. Synced books appear on the shelf. Tap one to download it.
+
+**From a computer.** Copy EPUB files into the Import folder. Then tap **+**, **From Local File**, select the book, and tap **Import**.
+
+```sh
+scp -O "Book.epub" root@10.11.99.1:/home/root/readest-lite/Import/
+```
+
+**A whole library.** See [Copy a library from a Mac](library.md).
+
+## Reading
+
+| Action | Gesture |
+| --- | --- |
+| Turn the page | Tap or swipe |
+| Show the menus | Tap the top edge |
+| Highlight | Hold and drag with a finger or the pen, then tap a color |
+| Return to the library | Tap the X |
+| Clear ghosting | Touch the screen with five fingers |
+
+**Two columns.** Set in Settings, Layout. Suggested values for the Move: left and right margins 20, maximum column width 220.
+
+## Custom fonts
+
+Copy `.ttf` or `.otf` files into the Import folder:
+
+```sh
+scp -O FontName-*.ttf root@10.11.99.1:/home/root/readest-lite/Import/
+```
+
+Then, in an open book:
+
+1. Open Settings, scroll to **Manage Fonts**, and tap **Import Font**.
+2. Select all the styles of the font together. They are added as one font.
+3. Go back, tap **Serif Font** or **Sans-Serif Font**, and select it. Custom fonts are at the top of the list.
+4. Turn on **Override Book Font** for books that set their own font.
+
+When signed in, Readest also saves the font to the account.
+
+## Sync and Wi-Fi
+
+These turn Wi-Fi on, wait for a connection, sync, and turn Wi-Fi off again if it was off:
+
+- opening the library
+- opening or closing a book
+- adding a highlight or note
+- downloading a book
+- signing in
+- tapping Sync
+
+**Page turns never turn Wi-Fi on.** The reading position is sent with the next sync, or right away if Wi-Fi is already on.
+
+**Flight mode is never changed.** Changes are kept and sync after flight mode is turned off.
+
+**To stop the app from controlling Wi-Fi,** add this line near the top of `run.sh`:
+
+```sh
+export READEST_LITE_NMCLI=
+```
+
+## Page numbers
+
+| Mode | Behavior | Setting |
+| --- | --- | --- |
+| By screen (default) | Every page turn adds one. After opening a book in the middle, the number can jump at the next chapter, while Readest measures the book | |
+| Stable | The same number for the same place on every device. A page is a fixed amount of text, so a turn doesn't always change the number | Settings, hand icon, **Stable Page Numbers** |
+| Printed book | Page numbers of the print edition, if the EPUB contains them. Otherwise, estimated from a page count entered by hand | Settings, Layout, **Reading Progress Style**, **Reference Pages** |
+
+## Privacy
+
+Readest's anonymous usage statistics are off by default in this port. The setting is under Settings, hand icon, **Help improve Readest**.
+
+The app contacts Readest's servers only when signed in. Optional features such as dictionaries and translation contact their own services when used.

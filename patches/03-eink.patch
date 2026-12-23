@@ -1,0 +1,176 @@
+diff --git a/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts b/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts
+index fd4feae..e09c848 100644
+--- a/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts
++++ b/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts
+@@ -136,6 +136,13 @@ describe('B&W e-ink highlight in WebKit', () => {
+     ).toBe('#ffffff');
+   });
+ 
++  it('makes the default opacity a full tint on light color e-ink', () => {
++    const onPage = { isBwEink: false, isLightColorEink: true };
++    expect(getOverlayerOpacity({ ...onPage, highlightOpacity: 0.4 })).toBe(1);
++    expect(getOverlayerOpacity({ ...onPage, highlightOpacity: 0.2 })).toBe(0.5);
++    expect(getOverlayerOpacity({ ...onPage, highlightOpacity: 0.7 })).toBe(1);
++  });
++
+   it("keeps the reader's own color, opacity and blend off B&W e-ink", () => {
+     vi.stubGlobal('navigator', { userAgent: UA['the iOS app'] });
+     const colorMode = { isBwEink: false, isDarkMode: false };
+diff --git a/apps/readest-app/src/app/reader/components/FoliateViewer.tsx b/apps/readest-app/src/app/reader/components/FoliateViewer.tsx
+index e2d250f..f883256 100644
+--- a/apps/readest-app/src/app/reader/components/FoliateViewer.tsx
++++ b/apps/readest-app/src/app/reader/components/FoliateViewer.tsx
+@@ -1609,7 +1609,13 @@ const FoliateViewer: React.FC<{
+     const isBwEink = !!viewSettings.isEink && !viewSettings.isColorEink;
+     containerRef.current.style.setProperty(
+       '--overlayer-highlight-opacity',
+-      String(getOverlayerOpacity({ isBwEink, highlightOpacity })),
++      String(
++        getOverlayerOpacity({
++          isBwEink,
++          isLightColorEink: !!viewSettings.isEink && !!viewSettings.isColorEink && !isDarkMode,
++          highlightOpacity,
++        }),
++      ),
+     );
+     containerRef.current.style.setProperty(
+       '--overlayer-highlight-blend-mode',
+diff --git a/apps/readest-app/src/app/reader/utils/annotatorUtil.ts b/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
+index 7e3fceb..d2e6039 100644
+--- a/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
++++ b/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
+@@ -1,5 +1,5 @@
+ import { Overlayer } from 'foliate-js/overlayer.js';
+-import { HIGHLIGHT_COLOR_HEX } from '@/services/constants';
++import { COLOR_EINK_HIGHLIGHTS, HIGHLIGHT_COLOR_HEX } from '@/services/constants';
+ import {
+   BookNote,
+   BooknoteGroup,
+@@ -414,7 +414,12 @@ export function drawAnnotationOverlay(
+   const { settings, viewSettings, isDarkMode, isMobile } = ctx;
+   const isBwEink = viewSettings.isEink && !viewSettings.isColorEink;
+   const { style, color, value } = annotation;
+-  const hexColor = getHighlightColorHex(settings, color);
++  const chosen = getHighlightColorHex(settings, color);
++  // Only drawn stronger: the setting, which syncs to other devices, stays. So does a color the
++  // reader picked, and a dark page, where light text sits on the tint.
++  const isLightColorEink = viewSettings.isEink && viewSettings.isColorEink && !isDarkMode;
++  const hexColor =
++    (isLightColorEink && chosen && COLOR_EINK_HIGHLIGHTS[chosen.toLowerCase()]) || chosen;
+   // Choose what to draw from the overlay's `value` (cfi vs NOTE_PREFIX+cfi),
+   // not from `annotation.note`: a unified record (style + note) is added as
+   // two overlays and must draw a highlight for the cfi overlay AND a bubble
+diff --git a/apps/readest-app/src/components/Dialog.tsx b/apps/readest-app/src/components/Dialog.tsx
+index d00f76a..4706e89 100644
+--- a/apps/readest-app/src/components/Dialog.tsx
++++ b/apps/readest-app/src/components/Dialog.tsx
+@@ -571,7 +571,8 @@ const Dialog: React.FC<DialogProps> = ({
+           <OverlayScrollbarsComponent
+             className={clsx('text-base-content my-2 grow px-6 sm:px-[10%]', contentClassName)}
+             options={{
+-              scrollbars: { autoHide: 'scroll', clickScroll: true },
++              // E-ink shows a bar that comes and goes late or as a flicker, so there it stays.
++              scrollbars: { autoHide: appService?.isEink ? 'never' : 'scroll', clickScroll: true },
+               showNativeOverlaidScrollbars: false,
+             }}
+             defer
+diff --git a/apps/readest-app/src/components/Toast.tsx b/apps/readest-app/src/components/Toast.tsx
+index 4a295e8..0694dba 100644
+--- a/apps/readest-app/src/components/Toast.tsx
++++ b/apps/readest-app/src/components/Toast.tsx
+@@ -29,7 +29,7 @@ let nextPageToast: ToastDetail | null = null;
+  * Show a toast on the page being navigated to. Every page has its own `<Toast />`,
+  * so a `toast` event sent right before leaving is gone with the page it was on.
+  */
+-export const showToastAfterNavigation = (detail: ToastDetail) => {
++export const showToastAfterNavigation = (detail: ToastDetail | null) => {
+   nextPageToast = detail;
+ };
+ 
+@@ -190,7 +190,7 @@ export const Toast = () => {
+               'max-h-[50vh] flex-1 overflow-y-auto',
+               'font-sans text-base font-medium leading-snug sm:text-sm',
+               toastType === 'info'
+-                ? 'max-w-[60vw] truncate sm:max-w-[80vw]'
++                ? 'max-w-[60vw] whitespace-normal break-words sm:max-w-[80vw]'
+                 : 'min-w-[60vw] max-w-[80vw] whitespace-normal break-words sm:min-w-40 sm:max-w-80',
+               messageClass,
+             )}
+diff --git a/apps/readest-app/src/hooks/useTheme.ts b/apps/readest-app/src/hooks/useTheme.ts
+index e2a5532..2b925b1 100644
+--- a/apps/readest-app/src/hooks/useTheme.ts
++++ b/apps/readest-app/src/hooks/useTheme.ts
+@@ -212,7 +212,13 @@ export const useTheme = ({
+     document.documentElement.style.setProperty('--scroll-bg-opacity', isBwEink ? '1.0' : '0.5');
+     document.documentElement.style.setProperty(
+       '--overlayer-highlight-opacity',
+-      String(getOverlayerOpacity({ isBwEink: !!isBwEink, highlightOpacity })),
++      String(
++        getOverlayerOpacity({
++          isBwEink: !!isBwEink,
++          isLightColorEink: !!isEink && !!isColorEink && !isDarkMode,
++          highlightOpacity,
++        }),
++      ),
+     );
+     // The global default assumes a page painted in the theme colors. Books that
+     // keep their own page (PDFs, comics) override it per view in FoliateViewer.
+@@ -227,6 +233,8 @@ export const useTheme = ({
+   }, [
+     themeColor,
+     isDarkMode,
++    isEink,
++    isColorEink,
+     isBwEink,
+     highlightOpacity,
+     updateAppTheme,
+diff --git a/apps/readest-app/src/services/constants.ts b/apps/readest-app/src/services/constants.ts
+index 25cfb22..77ba89d 100644
+--- a/apps/readest-app/src/services/constants.ts
++++ b/apps/readest-app/src/services/constants.ts
+@@ -381,6 +381,18 @@ export const HIGHLIGHT_COLOR_HEX: Record<HighlightColor, string> = {
+   violet: '#a78bfa', // violet-400
+ };
+ 
++/**
++ * What color e-ink draws for the colors above, which its pigments show washed out: the tint itself,
++ * as picked on a reMarkable, since the overlay is opaque there (see getOverlayerOpacity).
++ */
++export const COLOR_EINK_HIGHLIGHTS: Record<string, string> = {
++  '#f87171': '#ff6259',
++  '#facc15': '#ffe433',
++  '#4ade80': '#4cde77',
++  '#60a5fa': '#59a3ff',
++  '#a78bfa': '#a000ff',
++};
++
+ export const READING_RULER_COLORS: Record<ReadingRulerColor, string> = {
+   transparent: '#00000000',
+   yellow: '#facc15',
+diff --git a/apps/readest-app/src/utils/style.ts b/apps/readest-app/src/utils/style.ts
+index fa75769..97fab59 100644
+--- a/apps/readest-app/src/utils/style.ts
++++ b/apps/readest-app/src/utils/style.ts
+@@ -2617,14 +2617,21 @@ export const getOverlayerBlendMode = ({
+   return isDarkPage ? 'screen' : 'multiply';
+ };
+ 
+-/** Opacity for the annotation overlay (`--overlayer-highlight-opacity`). */
++/**
++ * Opacity for the annotation overlay (`--overlayer-highlight-opacity`). Color e-ink shows a tint far
++ * paler than a backlit screen does, so on its light pages the default setting is a full tint; the
++ * blend keeps the text black. See also COLOR_EINK_HIGHLIGHTS.
++ */
+ export const getOverlayerOpacity = ({
+   isBwEink,
++  isLightColorEink = false,
+   highlightOpacity,
+ }: {
+   isBwEink: boolean;
++  isLightColorEink?: boolean;
+   highlightOpacity: number;
+ }): number => {
++  if (isLightColorEink && !isBwEink) return Math.min(1, highlightOpacity / 0.4);
+   if (!isBwEink) return highlightOpacity;
+   return isWebKitEngine() ? 0.4 : 1;
+ };

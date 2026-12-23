@@ -1,0 +1,82 @@
+# Testing
+
+The app was tested in two ways: an automated suite on a computer, and manual checks on the tablet.
+
+## Automated suite
+
+The suite runs the released program on a Linux computer, in an emulator of the tablet's processor and at the tablet's screen size. Stand-ins replace what the tablet and the network provide:
+
+- **AppLoad.** Follows the source code of AppLoad 0.6.0. It sends touch, pen, and button events. A test fails if the app breaks AppLoad's protocol, or changes a pixel without reporting it.
+- **Readest's server.** A local server that runs Readest's own sync code. No test uses a real account.
+- **Wi-Fi.** Off, asleep, slow, dropping, out of range, or in flight mode.
+
+Each test operates the app through its interface, then checks the picture on the screen, the saved files, and what reached the server.
+
+There are 103 tests. **[Results for each test](test-results.md)**
+
+One test, a book download that is cut off and retried, failed once in an earlier full run, while the computer was under heavy load. It then passed 16 times in a row. The cause was not found.
+
+In the reMarkable 1 and 2 run, four tests failed at first because the tests assumed the Move's screen. The tests were corrected, and the app wasn't changed. They are marked "second run" in the results.
+
+## Checking the suite
+
+Twelve faults were put into the app on purpose, one at a time, to confirm that the suite detects them. Eleven were detected at first. The twelfth led to a new test, which detects it.
+
+| Fault | Detected |
+| --- | --- |
+| Red and blue swapped in the picture | Yes |
+| Refreshed area one pixel column too narrow | Yes |
+| Resting finger counted as a second press | Yes |
+| AppLoad's strip at the top edge not guarded | Yes |
+| Finger that never lifts not timed out | Yes |
+| Wi-Fi never switched off again | Yes |
+| Flight mode not checked | Yes |
+| Page turns keep Wi-Fi on | Yes |
+| Wi-Fi not switched off if the app is killed | Yes |
+| Sync doesn't wait for a real connection | Yes |
+| Page turns switch Wi-Fi on | Yes |
+| Closing a book doesn't send the reading position | Yes |
+
+The scripts are in [`tests/faults`](../tests/faults).
+
+## On the device
+
+Checked by hand on a reMarkable Paper Pro Move with OS 3.29:
+
+| Check | Result |
+| --- | --- |
+| Start, menu, and close | Passed. Starts in 2 to 3 seconds |
+| Page turns, finger and pen selection, palm rejection | Passed |
+| Five distinguishable highlight colors | Passed |
+| Two columns, sleep and wake, close and reopen | Passed |
+| Sync in both directions, with a test account | Passed |
+| Flight mode respected, changes kept | Passed |
+| Whole library copied from a Mac, then signed in | Passed |
+| Reading position synced to an iPhone | Passed |
+| Wi-Fi off, asleep, and out of range | Not yet checked |
+| Battery use over a week | Not yet checked |
+
+Device testing found five problems that the suite had missed. All are fixed. Each now has a test, except the highlight colors, which were chosen on the device:
+
+- The flight mode message was cut off.
+- The page number sometimes stayed the same after a page turn.
+- An open library didn't sync after flight mode ended.
+- The scrollbar in Settings disappeared.
+- Highlight colors were too pale on the screen.
+
+## Not tested
+
+- The reMarkable 1 and 2 on a device. They are built and tested in an emulator only, at their screen size and on a 32-bit processor.
+- Battery use.
+
+## Running the suite
+
+Requires Linux, root (each test gets its own network and `/tmp`), QEMU, Node, Xvfb, ImageMagick, and Python with NumPy and Pillow.
+
+```sh
+git clone https://github.com/asivery/rm-appload
+cd tests
+sudo APPLOAD_SRC=../rm-appload python3 run.py --app ../dist/move/readest-lite --out ~/lite-tests
+```
+
+One run takes about 20 minutes. For the reMarkable 1 and 2, add `--model 'reMarkable 2'`, use `../dist/rm1-rm2/readest-lite`, and install `g++-arm-linux-gnueabihf`. `-k sync` runs only the tests with "sync" in their name.

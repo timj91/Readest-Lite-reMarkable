@@ -1,0 +1,1747 @@
+diff --git a/apps/readest-lite/Cargo.lock b/apps/readest-lite/Cargo.lock
+index 08cd5a7..ee969e2 100644
+--- a/apps/readest-lite/Cargo.lock
++++ b/apps/readest-lite/Cargo.lock
+@@ -6101,6 +6101,7 @@ dependencies = [
+  "fontique",
+  "gtk",
+  "http",
++ "libc",
+  "log",
+  "memmap2",
+  "peniko",
+diff --git a/apps/readest-lite/README.md b/apps/readest-lite/README.md
+index 1f8bd01..15a0197 100644
+--- a/apps/readest-lite/README.md
++++ b/apps/readest-lite/README.md
+@@ -74,6 +74,10 @@ blitz-qjs-script, which takes blitz-dom without them, cargo builds blitz-dom wit
+ | Variable | Effect |
+ | --- | --- |
+ | `BLITZ_TAURI_WINDOW=1\|gray` | Show frames in an X11 window (feature `window`); clicks, wheel and arrow keys are input |
++| `BLITZ_TAURI_WINDOW=qtfb` | Show frames in a window of AppLoad on a reMarkable (feature `window`; AppLoad sets `QTFB_KEY`); touch, pen and page keys are input |
++| `READEST_LITE_NMCLI=PATH` | NetworkManager's `nmcli` (reMarkable): syncs turn Wi-Fi on and off again through it, page turns never do; unset, Wi-Fi is left alone |
++| `READEST_LITE_FLIGHT_SIGN=FILE` | What tells flight mode from Wi-Fi switched off there; without the file, the reader is asked before Wi-Fi goes on |
++| `BLITZ_TAURI_QTFB_REFRESH=ufast\|fast\|animate\|content\|ui` | AppLoad's e-ink refresh mode (AppLoad starts in `ui`) |
+ | `BLITZ_TAURI_WM_NAME` | The X11 window's title instead of the app's (Kindle's window manager places windows by title) |
+ | `BLITZ_TAURI_OUT=DIR` | Write each frame as `DIR/<label>-NNN.pgm` |
+ | `BLITZ_TAURI_SIZE=WxH`, `BLITZ_TAURI_SCALE` | Viewport in device pixels (default 1236x1648, a Paperwhite 5) and scale (2.5) |
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml b/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml
+index 2222a80..c7e2e78 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml
+@@ -40,6 +40,8 @@ ureq = "3.5"
+ raw-window-handle = "0.6"
+ log = "0.4"
+ x11rb = { version = "0.13", optional = true }
++# AppLoad's socket (qtfb.rs).
++libc = { version = "0.2", optional = true }
+ 
+ [features]
+ default = ["system-fonts"]
+@@ -47,7 +49,7 @@ system-fonts = ["blitz-dom/system-fonts"]
+ # Only to sit in a tauri build that has GTK on (the trait then has GTK methods); Blitz never uses it.
+ gtk = ["dep:gtk", "tauri-runtime/gtk"]
+ # BLITZ_TAURI_WINDOW: show frames in an X11 window and take mouse/keyboard input (display.rs).
+-window = ["dep:x11rb"]
++window = ["dep:x11rb", "dep:libc"]
+ # Mirrors tauri-runtime: the trait has `transparent` on macOS only with it.
+ macos-private-api = ["tauri-runtime/macos-private-api"]
+ 
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
+index 821c710..c53b7d3 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
+@@ -4,9 +4,12 @@
+ //! the wheel, arrow keys, Space and Page Up/Down click the right or left third (the
+ //! reader's page-turn zones). `gray` shows frames as an e-ink screen would; an 8-bit gray screen
+ //! (Kindle's X server) always gets gray. The window keeps the last frame for exposes and never
+-//! paints on its own: what you see is what the runtime painted.
++//! paints on its own: what you see is what the runtime painted. `qtfb` shows them on a reMarkable
++//! instead, in a window of AppLoad (qtfb.rs).
+ use std::sync::{Arc, Mutex};
+ 
++#[cfg(target_os = "linux")]
++use blitz_qjs_script::eline;
+ use x11rb::connection::{Connection, RequestConnection as _};
+ use x11rb::properties::WmSizeHints;
+ use x11rb::protocol::Event;
+@@ -34,15 +37,23 @@ pub(crate) enum Input {
+ }
+ 
+ pub(crate) struct Display {
+-    conn: Arc<RustConnection>,
+-    target: Target,
++    screen: Screen,
++    w: u16,
+     h: u16,
++    format: PixelFormat,
+     /// The last frame as sent (rows of the window's pixels), redrawn on Expose.
+     last: Arc<Mutex<Vec<u8>>>,
+     /// The cairo frame `last` was made from (BGRX rows), to find what the next one changes.
+     prev: Mutex<Vec<u8>>,
+ }
+ 
++/// Where the frames go.
++enum Screen {
++    X11(Arc<RustConnection>, Target),
++    #[cfg(target_os = "linux")]
++    Qtfb(crate::qtfb::Qtfb),
++}
++
+ impl Display {
+     /// `None` when the variable is unset or no X server answers. `BLITZ_TAURI_WM_NAME` replaces
+     /// the window title: Kindle's window manager places a window by its title
+@@ -51,11 +62,15 @@ impl Display {
+         w: u32,
+         h: u32,
+         title: &str,
+-        on_input: impl Fn(Input) + Send + 'static,
++        on_input: impl Fn(Input) + Send + Sync + 'static,
+     ) -> Option<Self> {
+         let mode = std::env::var("BLITZ_TAURI_WINDOW")
+             .ok()
+             .filter(|v| !v.is_empty() && v != "0")?;
++        #[cfg(target_os = "linux")]
++        if mode == "qtfb" {
++            return Self::open_qtfb(w as u16, h as u16, on_input);
++        }
+         let title = std::env::var("BLITZ_TAURI_WM_NAME").unwrap_or_else(|_| title.into());
+         match Self::open(w as u16, h as u16, &title, mode == "gray", on_input) {
+             Ok(d) => Some(d),
+@@ -66,6 +81,35 @@ impl Display {
+         }
+     }
+ 
++    /// Closes the app when AppLoad can't show it: it would run on unseen, with nothing to stop it.
++    #[cfg(target_os = "linux")]
++    fn open_qtfb(w: u16, h: u16, on_input: impl Fn(Input) + Send + Sync + 'static) -> Option<Self> {
++        match crate::qtfb::Qtfb::open(w, h) {
++            Ok(q) => {
++                let on_input = Arc::new(on_input);
++                // AppLoad's close button ends the app at once, unless a sync may need Wi-Fi first.
++                if crate::wifi::managed() {
++                    let on_input = on_input.clone();
++                    crate::qtfb::on_term(move || on_input(Input::Close));
++                }
++                q.listen(w, h, move |input| on_input(input));
++                Some(Self {
++                    screen: Screen::Qtfb(q),
++                    w,
++                    h,
++                    format: PixelFormat::Rgba,
++                    last: Arc::default(),
++                    prev: Mutex::default(),
++                })
++            }
++            Err(e) => {
++                eline!("BLITZ_TAURI_WINDOW: no AppLoad window: {e}");
++                on_input(Input::Close);
++                None
++            }
++        }
++    }
++
+     fn open(
+         w: u16,
+         h: u16,
+@@ -139,9 +183,10 @@ impl Display {
+             format,
+         };
+         let d = Self {
+-            conn: conn.clone(),
+-            target,
++            screen: Screen::X11(conn.clone(), target),
++            w,
+             h,
++            format,
+             last: Arc::default(),
+             prev: Mutex::default(),
+         };
+@@ -197,15 +242,27 @@ impl Display {
+     /// from the last only `within` a box, sending only the box that changed (each update is a
+     /// refresh on e-ink). Returns that box, `None` when nothing changed.
+     pub fn present(&self, data: &[u8], stride: usize, within: Rect) -> Option<Rect> {
+-        let Target { w, format, .. } = self.target;
+-        let size = (usize::from(w), usize::from(self.h));
++        let size = (usize::from(self.w), usize::from(self.h));
+         let mut shown = self.last.lock().unwrap();
+         let mut prev = self.prev.lock().unwrap();
+-        let rect = update(&mut prev, &mut shown, data, stride, size, within, format);
+-        if let Some(rect) = rect
+-            && let Err(e) = put(&self.conn, self.target, &shown, rect)
+-        {
+-            log::error!("BLITZ_TAURI_WINDOW: {e}");
++        let rect = update(
++            &mut prev,
++            &mut shown,
++            data,
++            stride,
++            size,
++            within,
++            self.format,
++        );
++        if let Some(rect) = rect {
++            let sent = match &self.screen {
++                Screen::X11(conn, target) => put(conn, *target, &shown, rect),
++                #[cfg(target_os = "linux")]
++                Screen::Qtfb(q) => q.put(&shown, rect).map_err(Into::into),
++            };
++            if let Err(e) = sent {
++                log::error!("BLITZ_TAURI_WINDOW: {e}");
++            }
+         }
+         rect
+     }
+@@ -226,6 +283,9 @@ struct Target {
+ enum PixelFormat {
+     /// 32 bits per pixel, BGRX; `gray` shows the frame as an e-ink screen would.
+     Bgrx { gray: bool },
++    /// 32 bits per pixel, RGBA with every pixel opaque (AppLoad).
++    #[cfg(target_os = "linux")]
++    Rgba,
+     /// 8 bits per pixel on a StaticGray visual (Kindle's X server); `invert` when white is 0.
+     Gray8 { invert: bool },
+ }
+@@ -234,7 +294,7 @@ impl PixelFormat {
+     fn bytes(self) -> usize {
+         match self {
+             PixelFormat::Gray8 { .. } => 1,
+-            PixelFormat::Bgrx { .. } => 4,
++            _ => 4,
+         }
+     }
+ }
+@@ -258,6 +318,12 @@ fn convert(src: &[u8], dst: &mut [u8], format: PixelFormat) {
+             }
+         }
+         PixelFormat::Bgrx { gray: false } => dst.copy_from_slice(src.as_flattened()),
++        #[cfg(target_os = "linux")]
++        PixelFormat::Rgba => {
++            for (p, d) in src.iter().zip(dst.as_chunks_mut::<4>().0) {
++                *d = [p[2], p[1], p[0], 255];
++            }
++        }
+     }
+ }
+ 
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs
+index 34a58f5..a094297 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs
+@@ -14,7 +14,10 @@ mod display;
+ mod fonts;
+ mod frame;
+ mod net;
++#[cfg(all(feature = "window", target_os = "linux"))]
++mod qtfb;
+ mod webview;
++pub mod wifi;
+ 
+ pub use net::http_agent;
+ 
+@@ -94,6 +97,8 @@ pub(crate) enum Message {
+     /// An `EventLoopProxy` user event; the loop downcasts it to its `T`.
+     UserEvent(Box<dyn Any + Send>),
+     Exit(i32),
++    /// Every window is asked to close, as by its own button: the page may still save and sync.
++    CloseAll,
+ }
+ 
+ struct Window {
+@@ -103,10 +108,14 @@ struct Window {
+     visible: Arc<AtomicBool>,
+ }
+ 
++type OnWindowEvent = Box<dyn Fn(&WindowEvent) + Send>;
++
+ #[derive(Clone)]
+ pub struct RuntimeContext {
+     is_running: Arc<AtomicBool>,
+     windows: Arc<RefCell<HashMap<WindowId, Window>>>,
++    /// Tauri's own handlers, which tell the page of a close it may put off (`onCloseRequested`).
++    window_events: Arc<Mutex<HashMap<WindowId, Vec<OnWindowEvent>>>>,
+     shortcuts: Arc<Mutex<ShortcutMap>>,
+     run_tx: Sender<Message>,
+     main_thread_id: std::thread::ThreadId,
+@@ -860,6 +869,8 @@ impl<T: UserEvent> WindowDispatch<T> for BlitzWindowDispatcher {
+     }
+ 
+     fn on_window_event<F: Fn(&WindowEvent) + Send + 'static>(&self, f: F) -> WindowEventId {
++        let mut handlers = self.context.window_events.lock().unwrap();
++        handlers.entry(self.id).or_default().push(Box::new(f));
+         self.context.next_window_event_id()
+     }
+ 
+@@ -1279,6 +1290,7 @@ impl BlitzRuntime {
+         let context = RuntimeContext {
+             is_running: is_running.clone(),
+             windows: Default::default(),
++            window_events: Default::default(),
+             shortcuts: Default::default(),
+             run_tx: tx,
+             main_thread_id: std::thread::current().id(),
+@@ -1418,6 +1430,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+         self.is_running.store(true, Ordering::Relaxed);
+         callback(RunEvent::Ready);
+         let windows = self.context.windows.clone();
++        let window_events = self.context.window_events.clone();
+         let with_webview = |id: u32, f: &mut dyn FnMut(&mut webview::BlitzWebview)| {
+             for w in windows.borrow_mut().values_mut() {
+                 if let Some(wv) = w.webviews.iter_mut().find(|wv| wv.id == id) {
+@@ -1431,6 +1444,24 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+             callback(RunEvent::ExitRequested { code, tx });
+             !matches!(rx.try_recv(), Ok(ExitRequestedEventAction::Prevent))
+         };
++        let mut closing = false;
++        // Whether that was the last window.
++        let close_window = |callback: &mut F, id: WindowId| -> bool {
++            let label = windows.borrow().get(&id).map(|w| w.label.clone());
++            let Some(label) = label else { return false };
++            let (tx, rx) = channel();
++            let event = WindowEvent::CloseRequested { signal_tx: tx };
++            for handler in window_events.lock().unwrap().get(&id).into_iter().flatten() {
++                handler(&event);
++            }
++            callback(RunEvent::WindowEvent { label, event });
++            // The page asked for time: it closes the window itself when it is done.
++            if rx.try_iter().any(|prevent| prevent) {
++                return false;
++            }
++            windows.borrow_mut().remove(&id);
++            windows.borrow().is_empty() && exit_check(callback, None)
++        };
+         'outer: loop {
+             let deadline = windows
+                 .borrow()
+@@ -1456,7 +1487,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+                 messages.len(),
+                 Instant::now(),
+             );
+-            for m in messages {
++            for m in latest_moves(messages) {
+                 match m {
+                     Message::Task(task) => task(),
+                     Message::Eval { webview, script } => {
+@@ -1494,22 +1525,21 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+                             break 'outer;
+                         }
+                     }
+-                    Message::CloseWindow(id) => {
+-                        let label = windows.borrow().get(&id).map(|w| w.label.clone());
+-                        if let Some(label) = label {
+-                            let (tx, rx) = channel();
+-                            callback(RunEvent::WindowEvent {
+-                                label,
+-                                event: WindowEvent::CloseRequested { signal_tx: tx },
+-                            });
+-                            if !matches!(rx.try_recv(), Ok(true)) {
+-                                windows.borrow_mut().remove(&id);
+-                                if windows.borrow().is_empty() && exit_check(&mut callback, None) {
+-                                    break 'outer;
+-                                }
++                    // AppLoad may both end the app and hang up on it.
++                    Message::CloseAll if std::mem::replace(&mut closing, true) => {}
++                    Message::CloseAll => {
++                        let ids: Vec<WindowId> = windows.borrow().keys().copied().collect();
++                        for id in ids {
++                            if close_window(&mut callback, id) {
++                                break 'outer;
+                             }
+                         }
+                     }
++                    Message::CloseWindow(id) => {
++                        if close_window(&mut callback, id) {
++                            break 'outer;
++                        }
++                    }
+                     Message::DestroyWindow(id) => {
+                         let removed = windows.borrow_mut().remove(&id).is_some();
+                         if removed && windows.borrow().is_empty() && exit_check(&mut callback, None)
+@@ -1537,6 +1567,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+             }
+             callback(RunEvent::MainEventsCleared);
+         }
++        wifi::put_back();
+         callback(RunEvent::Exit);
+     }
+ 
+@@ -1568,3 +1599,49 @@ mod tests {
+         assert_eq!(runtime.context.windows.borrow().len(), 0);
+     }
+ }
++
++/// Leaves out each pointer move that another follows at once. They queue up while a frame is made
++/// (a reMarkable sends several a frame), and handling each one put the page seconds behind the
++/// finger.
++fn latest_moves(messages: Vec<Message>) -> impl Iterator<Item = Message> {
++    let mut messages = messages.into_iter().peekable();
++    std::iter::from_fn(move || {
++        loop {
++            let m = messages.next()?;
++            let stale = matches!(
++                (&m, messages.peek()),
++                (Message::PointerMove { webview: a, .. }, Some(Message::PointerMove { webview: b, .. })) if a == b
++            );
++            if !stale {
++                return Some(m);
++            }
++        }
++    })
++}
++
++#[cfg(test)]
++mod move_tests {
++    use super::{Message, latest_moves};
++
++    #[test]
++    fn queued_moves_leave_the_last_before_each_press_or_release() {
++        let mv = |x| Message::PointerMove {
++            webview: 1,
++            x,
++            y: 0.0,
++        };
++        let up = || Message::Pointer {
++            webview: 1,
++            x: 9.0,
++            y: 0.0,
++            down: false,
++        };
++        let xs: Vec<_> = latest_moves(vec![mv(1.0), mv(2.0), mv(3.0), up(), mv(4.0)])
++            .map(|m| match m {
++                Message::PointerMove { x, .. } => x,
++                _ => -1.0,
++            })
++            .collect();
++        assert_eq!(xs, [3.0, -1.0, 4.0]);
++    }
++}
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/net.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/net.rs
+index 05a0f47..2a76c66 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/src/net.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/net.rs
+@@ -32,7 +32,10 @@ fn agent(stall: Duration) -> ureq::Agent {
+ 
+ /// Sends `req` and hands `done` its answer, on another thread.
+ pub(crate) fn send(req: http::Request<Vec<u8>>, done: impl FnOnce(FetchResult) + Send + 'static) {
+-    let run = move || done(run(&AGENT, req).map_err(|e| e.to_string()));
++    let run = move || {
++        let _wifi = crate::wifi::request();
++        done(run(&AGENT, req).map_err(|e| e.to_string()));
++    };
+     if let Err(e) = std::thread::Builder::new().name("fetch".into()).spawn(run) {
+         log::error!("fetch thread: {e}");
+     }
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/qtfb.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/qtfb.rs
+new file mode 100644
+index 0000000..6b3bfbc
+--- /dev/null
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/qtfb.rs
+@@ -0,0 +1,546 @@
++//! `BLITZ_TAURI_WINDOW=qtfb` (Linux): shows the frames in a window of AppLoad, the app launcher
++//! many reMarkable tablets run, and takes its touches, pen and buttons. AppLoad starts an app with
++//! the window's number in `QTFB_KEY`; over a Unix socket the app names that window, gets shared
++//! memory for its pixels, and sends the box of each change (AppLoad refreshes that part of the
++//! e-ink screen). `BLITZ_TAURI_QTFB_REFRESH` picks AppLoad's refresh mode: `ufast`, `fast`,
++//! `animate`, `content` or `ui` (its default).
++//!
++//! Messages are C structs in native byte order: a type byte, then a union aligned to its widest
++//! member (4 bytes from the app; from AppLoad a `size_t`).
++use std::fs::OpenOptions;
++use std::io;
++use std::mem::{size_of, zeroed};
++use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicI32, Ordering};
++use std::time::{Duration, Instant};
++
++use blitz_qjs_script::eline;
++use memmap2::MmapMut;
++
++use crate::display::{Input, Rect};
++
++const SOCKET: &str = "/tmp/qtfb.sock";
++
++// message types
++const UPDATE: u8 = 1;
++const CUSTOM_INITIALIZE: u8 = 2;
++const USER_INPUT: u8 = 4;
++const SET_REFRESH_MODE: u8 = 5;
++
++/// 32 bits per pixel, R G B A in memory.
++const RGBA8888: u8 = 2;
++const UPDATE_PARTIAL: i32 = 1;
++
++type ToServer = [u8; 24];
++/// Where the union starts in AppLoad's messages, and their whole size.
++const AT: usize = size_of::<usize>();
++const FROM_SERVER: usize = if AT == 8 { 32 } else { 24 };
++
++fn message(kind: u8, ints: &[i32]) -> ToServer {
++    let mut m = [0; 24];
++    m[0] = kind;
++    for (i, v) in ints.iter().enumerate() {
++        m[4 + i * 4..][..4].copy_from_slice(&v.to_ne_bytes());
++    }
++    m
++}
++
++fn initialize(key: i32, w: u16, h: u16) -> ToServer {
++    let mut m = message(CUSTOM_INITIALIZE, &[key]);
++    m[8] = RGBA8888;
++    m[10..12].copy_from_slice(&w.to_ne_bytes());
++    m[12..14].copy_from_slice(&h.to_ne_bytes());
++    m
++}
++
++fn int(m: &[u8], at: usize) -> i32 {
++    i32::from_ne_bytes(m[at..at + 4].try_into().unwrap())
++}
++
++fn refresh_mode(name: &str) -> Option<i32> {
++    ["ufast", "fast", "animate", "content", "ui"]
++        .iter()
++        .position(|m| *m == name)
++        .map(|i| i as i32)
++}
++
++/// A connection to AppLoad's window.
++pub(crate) struct Qtfb {
++    socket: OwnedFd,
++    pixels: Mutex<MmapMut>,
++    w: usize,
++}
++
++impl Qtfb {
++    pub fn open(w: u16, h: u16) -> Result<Self, Box<dyn std::error::Error>> {
++        let key = std::env::var("QTFB_KEY")
++            .map_err(|_| "QTFB_KEY is unset: start the app from AppLoad, with \"qtfb\": true")?;
++        let q = Self::connect(SOCKET, key.parse()?, w, h)?;
++        if let Ok(name) = std::env::var("BLITZ_TAURI_QTFB_REFRESH") {
++            match refresh_mode(&name) {
++                Some(mode) => send(&q.socket, &message(SET_REFRESH_MODE, &[mode]))?,
++                None => eline!("BLITZ_TAURI_QTFB_REFRESH: no mode {name:?}"),
++            }
++        }
++        Ok(q)
++    }
++
++    fn connect(path: &str, key: i32, w: u16, h: u16) -> Result<Self, Box<dyn std::error::Error>> {
++        let socket = connect(path)?;
++        send(&socket, &initialize(key, w, h))?;
++        let mut m = [0; FROM_SERVER];
++        // AppLoad hangs up on a window or format it can't serve
++        if recv(&socket, &mut m)? < AT + 4 {
++            return Err("AppLoad closed the connection".into());
++        }
++        let shm = format!("/dev/shm/qtfb_{}", int(&m, AT));
++        let file = OpenOptions::new().read(true).write(true).open(shm)?;
++        let (w, h) = (usize::from(w), usize::from(h));
++        // SAFETY: AppLoad only reads the memory; a frame it reads half-written shows torn until
++        // the update that follows.
++        let pixels = unsafe { MmapMut::map_mut(&file)? };
++        if pixels.len() < w * h * 4 {
++            return Err(format!("AppLoad gave {} bytes for {w}x{h}", pixels.len()).into());
++        }
++        Ok(Self {
++            socket,
++            pixels: Mutex::new(pixels),
++            w,
++        })
++    }
++
++    /// Copies a box of `rows` (the window's pixels) to AppLoad and has it refreshed.
++    pub fn put(&self, rows: &[u8], (x0, y0, x1, y1): Rect) -> io::Result<()> {
++        let mut pixels = self.pixels.lock().unwrap();
++        for y in y0..y1 {
++            let span = (y * self.w + x0) * 4..(y * self.w + x1) * 4;
++            pixels[span.clone()].copy_from_slice(&rows[span]);
++        }
++        let [x, y, w, h] = [x0, y0, x1 - x0, y1 - y0].map(|v| v as i32);
++        send(
++            &self.socket,
++            &message(UPDATE, &[UPDATE_PARTIAL, x, y, w, h]),
++        )
++    }
++
++    /// Hands AppLoad's input to `on_input` on a thread, and `Close` once AppLoad hangs up.
++    pub fn listen(&self, w: u16, h: u16, on_input: impl Fn(Input) + Send + 'static) {
++        let socket = match self.socket.try_clone() {
++            Ok(s) => s,
++            Err(e) => return eline!("BLITZ_TAURI_WINDOW: no input from AppLoad: {e}"),
++        };
++        std::thread::spawn(move || {
++            let mut pointer = Pointer::new(w, h);
++            let mut m = [0; FROM_SERVER];
++            while let Ok(n) = recv(&socket, &mut m) {
++                if n == 0 {
++                    break;
++                }
++                if m[0] == USER_INPUT && n >= AT + 20 {
++                    let [kind, id, x, y] = [0, 4, 8, 12].map(|o| int(&m, AT + o));
++                    pointer.input([kind, id, x, y], Instant::now(), &on_input);
++                }
++            }
++            on_input(Input::Close);
++        });
++    }
++}
++
++/// How long an app that was told to go may stay to save and sync.
++const LEAVE: Duration = Duration::from_secs(60);
++
++/// Calls `close` on SIGTERM (AppLoad's close button) instead of ending the app there. It ends by
++/// itself, or on a second SIGTERM (run.sh, starting it anew), or after `LEAVE`.
++pub(crate) fn on_term(close: impl Fn() + Send + 'static) {
++    static PIPE: AtomicI32 = AtomicI32::new(-1);
++    extern "C" fn told(_: libc::c_int) {
++        // SAFETY: write is async-signal-safe.
++        unsafe { libc::write(PIPE.load(Ordering::Relaxed), [1u8].as_ptr().cast(), 1) };
++    }
++    let mut ends = [0; 2];
++    // SAFETY: plain calls; `told` stays for the life of the process.
++    let read = unsafe {
++        if libc::pipe2(ends.as_mut_ptr(), libc::O_CLOEXEC) < 0 {
++            return eline!("no SIGTERM: {}", io::Error::last_os_error());
++        }
++        PIPE.store(ends[1], Ordering::Relaxed);
++        libc::signal(libc::SIGTERM, told as *const () as libc::sighandler_t);
++        OwnedFd::from_raw_fd(ends[0])
++    };
++    let leave = || {
++        crate::wifi::put_back();
++        // SAFETY: ends the process.
++        unsafe { libc::_exit(0) }
++    };
++    std::thread::spawn(move || {
++        let mut read = std::fs::File::from(read);
++        let mut wait = || io::Read::read_exact(&mut read, &mut [0]).is_ok();
++        if wait() {
++            close();
++            std::thread::spawn(move || {
++                std::thread::sleep(LEAVE);
++                leave()
++            });
++            if wait() {
++                leave()
++            }
++        }
++    });
++}
++
++/// Follows one finger, or the pen: the page takes a single pointer, so whatever touches the
++/// screen while one is down (a palm, a second finger) is left out until it lifts.
++struct Pointer {
++    size: (f32, f32),
++    down: Option<Held>,
++}
++
++#[derive(Clone, Copy)]
++struct Held {
++    /// Touch or pen, and its number.
++    who: (i32, i32),
++    at: (f32, f32),
++    heard: Instant,
++    stage: Stage,
++}
++
++#[derive(Clone, Copy, PartialEq)]
++enum Stage {
++    /// The page has its press.
++    Down,
++    /// It landed at the top edge, where a pull down is AppLoad's: the page isn't told yet.
++    Edge,
++    /// It is AppLoad's pull down.
++    AppLoads,
++}
++
++/// A finger pulled down from this far off the top opens AppLoad's bar (with its close button);
++/// the page took the same pull for a swipe to the chapter before.
++const EDGE: f32 = 100.0;
++/// How far a finger at the edge moves before it is no tap.
++const SLOP: f32 = 24.0;
++
++/// AppLoad 0.6.0 doesn't say when a gesture of the tablet's took a finger over, and drops messages
++/// an app is slow to read. A finger silent this long makes way for the next one, or no touch would
++/// reach the page again.
++const SILENT: Duration = Duration::from_secs(1);
++
++impl Pointer {
++    fn new(w: u16, h: u16) -> Self {
++        Self {
++            size: (f32::from(w), f32::from(h)),
++            down: None,
++        }
++    }
++
++    fn input(&mut self, [kind, id, x, y]: [i32; 4], now: Instant, on_input: &impl Fn(Input)) {
++        // 0x10 touch, 0x20 pen, 0x30 button, 0x40 AppLoad's keyboard; low bits: press, release, move
++        let (source, action) = (kind & !0xf, kind & 0xf);
++        let send = |(x, y): (f32, f32), down| on_input(Input::Pointer { x, y, down });
++        if matches!(source, 0x30 | 0x40) {
++            // a click there would end the drag of a finger that is down
++            if action == 0
++                && self.down.is_none()
++                && let Some(forward) = page_turn(x)
++            {
++                let (w, h) = self.size;
++                let at = (if forward { w * 5.0 / 6.0 } else { w / 6.0 }, h / 2.0);
++                send(at, true);
++                send(at, false);
++            }
++            return;
++        }
++        if !matches!(source, 0x10 | 0x20) {
++            return;
++        }
++        let (who, at) = ((source, id), (x as f32, y as f32));
++        // a finger that slid off the window is reported at 0, 0
++        let off = (x, y) == (0, 0);
++        match (action, &mut self.down) {
++            // AppLoad 0.6.0 sends a resting finger as pressed again when another one moves
++            (0, Some(d)) if d.who == who && d.at == at => d.heard = now,
++            (0, d) if d.is_none_or(|d| d.who == who || now - d.heard > SILENT) => {
++                if let Some(d) = d
++                    && d.stage == Stage::Down
++                {
++                    send(d.at, false);
++                }
++                let edge = source == 0x10 && at.1 < EDGE;
++                *d = Some(Held {
++                    who,
++                    at,
++                    heard: now,
++                    stage: if edge { Stage::Edge } else { Stage::Down },
++                });
++                if !edge {
++                    send(at, true);
++                }
++            }
++            (1, Some(d)) if d.who == who => {
++                let held = *d;
++                self.down = None;
++                match held.stage {
++                    Stage::Down => send(if off { held.at } else { at }, false),
++                    Stage::Edge if !off => {
++                        send(held.at, true);
++                        send(at, false);
++                    }
++                    _ => {}
++                }
++            }
++            (2, Some(d)) if d.who == who => {
++                d.heard = now;
++                if off || at == d.at || d.stage == Stage::AppLoads {
++                    return;
++                }
++                if d.stage == Stage::Edge {
++                    let (right, down) = ((at.0 - d.at.0).abs(), at.1 - d.at.1);
++                    if right.max(down.abs()) < SLOP {
++                        return;
++                    }
++                    if down >= right {
++                        d.stage = Stage::AppLoads;
++                        return;
++                    }
++                    d.stage = Stage::Down;
++                    send(d.at, true);
++                }
++                d.at = at;
++                on_input(Input::Move { x: at.0, y: at.1 });
++            }
++            _ => {}
++        }
++    }
++}
++
++/// Whether a key (Qt's codes) turns the page forward or back: the keys the X11 window takes.
++fn page_turn(key: i32) -> Option<bool> {
++    match key {
++        // Left, Up, Page Up
++        0x0100_0012 | 0x0100_0013 | 0x0100_0016 => Some(false),
++        // Right, Down, Page Down, Space
++        0x0100_0014 | 0x0100_0015 | 0x0100_0017 | 0x20 => Some(true),
++        _ => None,
++    }
++}
++
++/// std's Unix sockets are streams or datagrams; AppLoad's is SOCK_SEQPACKET.
++fn connect(path: &str) -> io::Result<OwnedFd> {
++    // SAFETY: plain socket calls; the address is zeroed and the path fits with its end byte.
++    unsafe {
++        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC, 0);
++        if fd < 0 {
++            return Err(io::Error::last_os_error());
++        }
++        let socket = OwnedFd::from_raw_fd(fd);
++        let mut addr: libc::sockaddr_un = zeroed();
++        addr.sun_family = libc::AF_UNIX as libc::sa_family_t;
++        if path.len() >= addr.sun_path.len() {
++            return Err(io::ErrorKind::InvalidInput.into());
++        }
++        for (d, s) in addr.sun_path.iter_mut().zip(path.bytes()) {
++            *d = s as libc::c_char;
++        }
++        let len = size_of::<libc::sockaddr_un>() as libc::socklen_t;
++        if libc::connect(fd, (&raw const addr).cast(), len) < 0 {
++            return Err(io::Error::last_os_error());
++        }
++        Ok(socket)
++    }
++}
++
++fn send(socket: &OwnedFd, m: &ToServer) -> io::Result<()> {
++    // SAFETY: the buffer outlives the call.
++    let n = unsafe {
++        libc::send(
++            socket.as_raw_fd(),
++            m.as_ptr().cast(),
++            m.len(),
++            libc::MSG_NOSIGNAL,
++        )
++    };
++    if n < 0 {
++        return Err(io::Error::last_os_error());
++    }
++    Ok(())
++}
++
++/// One message; 0 when AppLoad hung up.
++fn recv(socket: &OwnedFd, m: &mut [u8]) -> io::Result<usize> {
++    loop {
++        // SAFETY: the buffer outlives the call.
++        let n = unsafe { libc::recv(socket.as_raw_fd(), m.as_mut_ptr().cast(), m.len(), 0) };
++        if n >= 0 {
++            return Ok(n as usize);
++        }
++        let e = io::Error::last_os_error();
++        if e.kind() != io::ErrorKind::Interrupted {
++            return Err(e);
++        }
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use std::cell::RefCell;
++    use std::time::{Duration, Instant};
++
++    use super::{Pointer, initialize, message, refresh_mode};
++    use crate::display::Input;
++
++    /// Not an input: two seconds pass.
++    const WAIT: i32 = -1;
++
++    fn inputs(events: &[(i32, i32, i32, i32)]) -> Vec<Input> {
++        let (seen, mut pointer) = (RefCell::new(Vec::new()), Pointer::new(1620, 2160));
++        let mut now = Instant::now();
++        for &(kind, id, x, y) in events {
++            if kind == WAIT {
++                now += Duration::from_secs(2);
++                continue;
++            }
++            pointer.input([kind, id, x, y], now, &|i| seen.borrow_mut().push(i));
++        }
++        seen.into_inner()
++    }
++
++    fn at(x: f32, y: f32, down: bool) -> Input {
++        Input::Pointer { x, y, down }
++    }
++
++    // The offsets are those a C++ compiler gives AppLoad's structs.
++    #[test]
++    fn messages_are_laid_out_as_appload_reads_them() {
++        let m = initialize(7, 1620, 2160);
++        assert_eq!((m[0], m[8]), (2, 2));
++        assert_eq!(m[4..8], 7i32.to_ne_bytes());
++        assert_eq!(m[10..12], 1620u16.to_ne_bytes());
++        assert_eq!(m[12..14], 2160u16.to_ne_bytes());
++        let m = message(1, &[1, 10, 20, 30, 40]);
++        assert_eq!(m[20..24], 40i32.to_ne_bytes());
++        assert_eq!(refresh_mode("ui"), Some(4));
++    }
++
++    #[test]
++    fn a_drag_is_a_press_moves_and_a_release() {
++        assert_eq!(
++            inputs(&[
++                (0x10, 3, 800, 919),
++                (0x12, 3, 798, 880),
++                (0x12, 3, 798, 880),
++                (0x11, 3, 792, 700)
++            ]),
++            [
++                at(800.0, 919.0, true),
++                Input::Move { x: 798.0, y: 880.0 },
++                at(792.0, 700.0, false)
++            ]
++        );
++    }
++
++    #[test]
++    fn a_second_finger_or_a_palm_under_the_pen_is_left_out() {
++        assert_eq!(
++            inputs(&[
++                (0x20, 0, 100, 100),
++                (0x10, 0, 900, 900),
++                (0x12, 0, 910, 900),
++                (0x11, 0, 910, 900),
++                (0x21, 0, 120, 100)
++            ]),
++            [at(100.0, 100.0, true), at(120.0, 100.0, false)]
++        );
++    }
++
++    // AppLoad reports a finger that left the window at 0, 0: a drag there would end in the corner.
++    #[test]
++    fn a_finger_that_slides_off_lifts_where_it_was_last_seen() {
++        assert_eq!(
++            inputs(&[(0x10, 1, 1600, 500), (0x12, 1, 0, 0), (0x11, 1, 0, 0)]),
++            [at(1600.0, 500.0, true), at(1600.0, 500.0, false)]
++        );
++    }
++
++    #[test]
++    fn a_press_after_a_lost_release_lifts_the_finger_first() {
++        assert_eq!(
++            inputs(&[(0x10, 1, 10, 220), (0x10, 1, 30, 240)]),
++            [
++                at(10.0, 220.0, true),
++                at(10.0, 220.0, false),
++                at(30.0, 240.0, true)
++            ]
++        );
++    }
++
++    // AppLoad 0.6.0 reports a finger that rests as pressed again whenever a second one moves.
++    #[test]
++    fn a_resting_finger_pressed_again_is_not_a_click() {
++        assert_eq!(
++            inputs(&[
++                (0x10, 1, 10, 220),
++                (0x10, 1, 10, 220),
++                (0x10, 2, 500, 500),
++                (0x11, 1, 10, 220)
++            ]),
++            [at(10.0, 220.0, true), at(10.0, 220.0, false)]
++        );
++    }
++
++    // AppLoad 0.6.0 says nothing when a gesture of the tablet's takes the finger over.
++    #[test]
++    fn a_finger_never_lifted_makes_way_for_the_next() {
++        assert_eq!(
++            inputs(&[(0x10, 1, 10, 220), (WAIT, 0, 0, 0), (0x10, 2, 30, 240)]),
++            [
++                at(10.0, 220.0, true),
++                at(10.0, 220.0, false),
++                at(30.0, 240.0, true)
++            ]
++        );
++    }
++
++    // Pulled down from the top edge, AppLoad shows its bar; the page went to the chapter before.
++    #[test]
++    fn a_pull_down_from_the_top_edge_is_apploads() {
++        assert_eq!(
++            inputs(&[
++                (0x10, 1, 800, 20),
++                (0x12, 1, 802, 60),
++                (0x12, 1, 802, 300),
++                (0x11, 1, 802, 310)
++            ]),
++            []
++        );
++    }
++
++    #[test]
++    fn a_tap_or_a_sideways_drag_at_the_top_edge_is_the_pages() {
++        assert_eq!(
++            inputs(&[(0x10, 1, 50, 40), (0x12, 1, 53, 44), (0x11, 1, 53, 44)]),
++            [at(50.0, 40.0, true), at(53.0, 44.0, false)]
++        );
++        assert_eq!(
++            inputs(&[(0x10, 1, 50, 40), (0x12, 1, 150, 44), (0x11, 1, 150, 44)]),
++            [
++                at(50.0, 40.0, true),
++                Input::Move { x: 150.0, y: 44.0 },
++                at(150.0, 44.0, false)
++            ]
++        );
++    }
++
++    #[test]
++    fn page_keys_click_the_page_turn_zones_with_no_finger_down() {
++        let right = 0x0100_0014;
++        assert_eq!(
++            inputs(&[(0x30, 0, right, 0), (0x31, 0, right, 0)]),
++            [at(1350.0, 1080.0, true), at(1350.0, 1080.0, false)]
++        );
++        assert_eq!(
++            inputs(&[(0x10, 0, 5, 205), (0x30, 0, right, 0)]),
++            [at(5.0, 205.0, true)]
++        );
++    }
++}
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
+index b74d074..9f7c9a6 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
+@@ -395,6 +395,8 @@ impl BlitzWebview {
+                         crate::display::Input::Move { x, y } => {
+                             Message::PointerMove { webview, x, y }
+                         }
++                        // A sync may still need Wi-Fi.
++                        crate::display::Input::Close if crate::wifi::managed() => Message::CloseAll,
+                         crate::display::Input::Close => Message::Exit(0),
+                     });
+                 },
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs
+new file mode 100644
+index 0000000..6ce9852
+--- /dev/null
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/wifi.rs
+@@ -0,0 +1,640 @@
++//! Wi-Fi on a reMarkable, whose radio its owner may keep switched off, and which takes a while to
++//! rejoin a network when the tablet wakes. `READEST_LITE_NMCLI` (run.sh) names NetworkManager's
++//! `nmcli`, the service the tablet's own interface uses; unset, Wi-Fi is left alone.
++//!
++//! The page calls [`wake`] before it syncs, never for a page turn: it waits until the server can be
++//! reached, turning the radio on when it is switched off. A radio turned on here is switched off
++//! again once the syncing is over, also when the app is killed ([`Wifi::guard`]).
++//!
++//! NetworkManager shows a radio switched off in the tablet's settings and one that flight mode
++//! switched off the same way. `READEST_LITE_FLIGHT_SIGN` (written by wifi-check.sh, which compares
++//! the two on the tablet) says how to tell them apart; without it the radio is only turned on when
++//! the page says its owner agreed. Flight mode is never ended.
++use std::net::{TcpStream, ToSocketAddrs};
++use std::path::{Path, PathBuf};
++use std::process::{Command, Stdio};
++use std::sync::{Condvar, LazyLock, Mutex, MutexGuard, mpsc};
++use std::time::{Duration, Instant};
++
++use blitz_qjs_script::eline;
++
++/// How long joining may take: scanning, WPA and DHCP took 10 s on a new network.
++const JOIN: Duration = Duration::from_secs(40);
++/// How long `nmcli` may take to answer.
++const ANSWER: Duration = Duration::from_secs(10);
++/// How often NetworkManager is asked, and asked to connect.
++const POLL: Duration = Duration::from_millis(500);
++const NUDGE: Duration = Duration::from_secs(6);
++/// A radio turned on here goes off again this long after its last request.
++const LINGER: Duration = Duration::from_secs(10);
++/// Requests started this long after a wake are not part of its sync: page turns must not keep the
++/// radio on.
++const PART: Duration = Duration::from_secs(20);
++/// After a wake that waited in vain, how long the next ones fail at once instead of holding
++/// everything up.
++const COOL: Duration = Duration::from_secs(60);
++/// After flight mode ends, how long the tablet gets to switch its own Wi-Fi back on.
++const LANDING: Duration = Duration::from_secs(5);
++/// How long a reached server counts as reachable.
++const FRESH: Duration = Duration::from_secs(30);
++
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum Reach {
++    Online,
++    /// The radio is switched off, and nothing says whether for flight mode.
++    Off,
++    Flight,
++    /// The radio is on, without a connection.
++    NoNetwork,
++    /// Connected to Wi-Fi, but not to the server.
++    Unreachable,
++}
++
++impl Reach {
++    pub fn name(self) -> &'static str {
++        match self {
++            Self::Online => "online",
++            Self::Off => "off",
++            Self::Flight => "flight",
++            Self::NoNetwork => "no-network",
++            Self::Unreachable => "unreachable",
++        }
++    }
++}
++
++/// How much a wake may do.
++#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
++pub enum Ask {
++    /// A sync the app starts by itself.
++    Auto,
++    /// One its reader asked for: tries again right after a failure.
++    Manual,
++    /// The reader said to turn Wi-Fi on.
++    Agreed,
++}
++
++struct State {
++    waking: bool,
++    /// The radio was off and is on because of this app.
++    borrowed: bool,
++    guarded: bool,
++    /// The last wake: how it ended, and when.
++    last: Option<(Reach, Instant)>,
++    /// Requests of the sync under way, and when the last one ended.
++    active: usize,
++    busy: Instant,
++}
++
++struct Wifi {
++    nmcli: PathBuf,
++    sign: Option<PathBuf>,
++    /// Exists while the radio is borrowed, for the guard.
++    mark: PathBuf,
++    state: Mutex<State>,
++    woke: Condvar,
++}
++
++static WIFI: LazyLock<Option<Wifi>> = LazyLock::new(|| {
++    let nmcli = PathBuf::from(std::env::var_os("READEST_LITE_NMCLI").filter(|v| !v.is_empty())?);
++    let mark = std::env::temp_dir().join("wifi-was-off");
++    // Left by a run the tablet's battery ended: who turned the radio on since is unknown.
++    let _ = std::fs::remove_file(&mark);
++    let sign = std::env::var_os("READEST_LITE_FLIGHT_SIGN").map(PathBuf::from);
++    Some(Wifi::new(nmcli, sign, mark))
++});
++
++/// Whether this app looks after Wi-Fi at all.
++pub fn managed() -> bool {
++    WIFI.is_some()
++}
++
++/// Waits until `host` (a name and a port) can be reached, waking Wi-Fi as `ask` allows. Also says
++/// whether it had to wait for it: what failed before may work now.
++pub fn wake(host: (String, u16), ask: Ask) -> (Reach, bool) {
++    WIFI.as_ref()
++        .map_or((Reach::Online, false), |w| w.wake(host, ask))
++}
++
++/// Whether what kept the last wake from a connection is over, without touching the radio.
++pub fn back() -> bool {
++    WIFI.as_ref().is_some_and(Wifi::back)
++}
++
++/// A request over the network: waits for a wake under way, and keeps a borrowed radio on until it
++/// is dropped.
++pub fn request() -> Request {
++    Request(WIFI.as_ref().is_some_and(Wifi::begin))
++}
++
++pub struct Request(bool);
++
++impl Drop for Request {
++    fn drop(&mut self) {
++        if let (true, Some(w)) = (self.0, WIFI.as_ref()) {
++            w.end();
++        }
++    }
++}
++
++/// Before the app exits: switches a borrowed radio off again.
++pub fn put_back() {
++    if let Some(w) = WIFI.as_ref() {
++        w.put_back(&mut w.lock());
++    }
++}
++
++impl Wifi {
++    fn new(nmcli: PathBuf, sign: Option<PathBuf>, mark: PathBuf) -> Self {
++        Self {
++            nmcli,
++            sign,
++            mark,
++            state: Mutex::new(State {
++                waking: false,
++                borrowed: false,
++                guarded: false,
++                last: None,
++                active: 0,
++                busy: Instant::now(),
++            }),
++            woke: Condvar::new(),
++        }
++    }
++
++    fn lock(&self) -> MutexGuard<'_, State> {
++        self.state.lock().unwrap_or_else(|e| e.into_inner())
++    }
++
++    fn wake(&'static self, host: (String, u16), ask: Ask) -> (Reach, bool) {
++        let mut s = self.lock();
++        if s.waking {
++            s = self.woke.wait_while(s, |s| s.waking).unwrap();
++            // What the app starts by itself takes that wake's answer; the reader's wish may allow more.
++            if let Some((reach, _)) = s.last
++                && (reach == Reach::Online || ask == Ask::Auto)
++            {
++                return (reach, true);
++            }
++        }
++        if let Some((reach, at)) = s.last
++            && matches!(reach, Reach::NoNetwork | Reach::Unreachable)
++            && ask == Ask::Auto
++            && at.elapsed() < COOL
++        {
++            return (reach, false);
++        }
++        let fresh = matches!(s.last, Some((Reach::Online, at)) if at.elapsed() < FRESH);
++        let landed = matches!(s.last, Some((Reach::Flight, _)));
++        s.waking = true;
++        drop(s);
++
++        let start = Instant::now();
++        let (reach, waited) = self.connect(&host, ask, fresh, landed);
++
++        let mut s = self.lock();
++        s.waking = false;
++        s.last = Some((reach, Instant::now()));
++        s.busy = Instant::now();
++        if reach != Reach::Online {
++            self.put_back(&mut s);
++        }
++        drop(s);
++        self.woke.notify_all();
++        if waited || reach != Reach::Online {
++            eline!("wifi: {} after {:.1?}", reach.name(), start.elapsed());
++        }
++        (reach, waited)
++    }
++
++    fn connect(
++        &'static self,
++        (name, port): &(String, u16),
++        ask: Ask,
++        fresh: bool,
++        landed: bool,
++    ) -> (Reach, bool) {
++        let start = Instant::now();
++        let mut turned_on = None::<Instant>;
++        let mut nudged = None::<Instant>;
++        let mut waited = false;
++        loop {
++            let Some(radio) = self.radio() else {
++                // No answer from NetworkManager: go on as an app that knows nothing of Wi-Fi.
++                return (Reach::Online, false);
++            };
++            let device = if radio { self.device() } else { 0 };
++            if !radio {
++                match turned_on {
++                    // Switched off again, by the tablet or its owner: theirs to decide.
++                    Some(at) if at.elapsed() > Duration::from_secs(3) => {
++                        self.forget();
++                        return (Reach::Off, waited);
++                    }
++                    Some(_) => {}
++                    None => {
++                        match self.in_flight() {
++                            Some(true) => return (Reach::Flight, waited),
++                            None if ask != Ask::Agreed => return (Reach::Off, waited),
++                            _ => {}
++                        }
++                        // A radio the tablet is about to switch on itself isn't ours to switch off.
++                        if !landed || start.elapsed() > LANDING {
++                            self.borrow();
++                            turned_on = Some(Instant::now());
++                        }
++                    }
++                }
++            } else if device == 100 {
++                if (fresh && !waited) || reachable(name, *port) {
++                    return (Reach::Online, waited);
++                }
++            } else if device <= 30
++                && turned_on.is_none_or(|at| at.elapsed() > Duration::from_secs(4))
++                && nudged.is_none_or(|at| at.elapsed() > NUDGE)
++            {
++                // Asleep, or it gave up: NetworkManager goes on by itself once asked.
++                nudged = Some(Instant::now());
++                self.nmcli(&["-w", "0", "device", "connect", "wlan0"]);
++            }
++            waited = true;
++            if start.elapsed() > JOIN {
++                let reach = if device == 100 {
++                    Reach::Unreachable
++                } else {
++                    Reach::NoNetwork
++                };
++                return (reach, waited);
++            }
++            std::thread::sleep(POLL);
++        }
++    }
++
++    fn back(&self) -> bool {
++        let last = {
++            let s = self.lock();
++            if s.waking {
++                return false;
++            }
++            s.last
++        };
++        match last {
++            None | Some((Reach::Online, _)) => true,
++            Some((Reach::Flight, _)) => self.in_flight() != Some(true),
++            // The radio is the owner's or the tablet's to switch on: nothing is tried again and again.
++            Some(_) => self.radio() == Some(true) && self.device() == 100,
++        }
++    }
++
++    /// Whether the radio is switched on.
++    fn radio(&self) -> Option<bool> {
++        match self.nmcli(&["radio", "wifi"])?.trim() {
++            "enabled" => Some(true),
++            "disabled" => Some(false),
++            _ => None,
++        }
++    }
++
++    /// NetworkManager's state of the device: 100 when connected, 30 when it could be, 20 or less
++    /// when it can't.
++    fn device(&self) -> u32 {
++        self.nmcli(&["-g", "GENERAL.STATE", "device", "show", "wlan0"])
++            .and_then(|out| {
++                let digits: String = out
++                    .chars()
++                    .skip_while(|c| !c.is_ascii_digit())
++                    .take_while(char::is_ascii_digit)
++                    .collect();
++                digits.parse().ok()
++            })
++            .unwrap_or(0)
++    }
++
++    fn nmcli(&self, args: &[&str]) -> Option<String> {
++        let mut command = Command::new(&self.nmcli);
++        command.args(args).env("LC_ALL", "C").stdin(Stdio::null());
++        command.stdout(Stdio::piped()).stderr(Stdio::piped());
++        // What it prints fits its pipe. One that hangs is ended, so that nothing here does.
++        let answer = command.spawn().and_then(|mut child| {
++            let start = Instant::now();
++            while child.try_wait()?.is_none() {
++                if start.elapsed() > ANSWER {
++                    child.kill()?;
++                }
++                std::thread::sleep(Duration::from_millis(5));
++            }
++            child.wait_with_output()
++        });
++        match answer {
++            Ok(out) if out.status.success() => String::from_utf8(out.stdout).ok(),
++            Ok(out) => {
++                let why = String::from_utf8_lossy(&out.stderr);
++                eline!("wifi: nmcli {}: {}", args.join(" "), why.trim());
++                None
++            }
++            Err(e) => {
++                eline!("wifi: {}: {e}", self.nmcli.display());
++                None
++            }
++        }
++    }
++
++    /// Whether flight mode is what switched the radio off; `None` when nothing tells.
++    fn in_flight(&self) -> Option<bool> {
++        let sign = std::fs::read_to_string(self.sign.as_deref()?).ok()?;
++        flight_sign(sign.trim_end(), Path::new("/sys/class/rfkill"))
++    }
++
++    fn borrow(&'static self) {
++        let mut s = self.lock();
++        s.borrowed = true;
++        if let Err(e) = std::fs::write(&self.mark, "") {
++            eline!("wifi: {}: {e}", self.mark.display());
++        }
++        if !s.guarded {
++            s.guarded = true;
++            self.guard();
++        }
++        drop(s);
++        self.nmcli(&["radio", "wifi", "on"]);
++        std::thread::spawn(move || {
++            loop {
++                std::thread::sleep(POLL);
++                let mut s = self.lock();
++                if !s.borrowed {
++                    return;
++                }
++                if !s.waking && s.active == 0 && s.busy.elapsed() > LINGER {
++                    self.put_back(&mut s);
++                }
++            }
++        });
++    }
++
++    fn put_back(&self, s: &mut State) {
++        if std::mem::take(&mut s.borrowed) {
++            self.nmcli(&["radio", "wifi", "off"]);
++            let _ = std::fs::remove_file(&self.mark);
++            // Off now: the next sync starts over.
++            if matches!(s.last, Some((Reach::Online, _))) {
++                s.last = None;
++            }
++            eline!("wifi: off again");
++        }
++    }
++
++    fn forget(&self) {
++        self.lock().borrowed = false;
++        let _ = std::fs::remove_file(&self.mark);
++    }
++
++    /// Switches a borrowed radio off again when the app dies: a shell that outlives it.
++    fn guard(&self) {
++        use std::os::unix::process::CommandExt;
++        const WATCH: &str = r#"while kill -0 "$1" 2>/dev/null; do sleep 1; done
++[ -e "$2" ] && rm -f "$2" && exec "$3" radio wifi off"#;
++        let started = Command::new("/bin/sh")
++            .args(["-c", WATCH, "wifi-guard", &std::process::id().to_string()])
++            .args([&self.mark, &self.nmcli])
++            .stdin(Stdio::null())
++            .stdout(Stdio::null())
++            .stderr(Stdio::null())
++            // not ended along with the app
++            .process_group(0)
++            .spawn();
++        if let Err(e) = started {
++            eline!("wifi: no guard: {e}");
++        }
++    }
++
++    fn begin(&self) -> bool {
++        let s = self.lock();
++        let mut s = self.woke.wait_while(s, |s| s.waking).unwrap();
++        let part = s.borrowed && matches!(s.last, Some((_, at)) if at.elapsed() < PART);
++        s.active += usize::from(part);
++        part
++    }
++
++    fn end(&self) {
++        let mut s = self.lock();
++        s.active -= 1;
++        s.busy = Instant::now();
++    }
++}
++
++/// Whether what wifi-check.sh saw in flight mode alone is there now: `conf`, a settings file and a
++/// line of it, or `rfkill` and the kind of radio that is blocked, separated by tabs.
++fn flight_sign(sign: &str, rfkill: &Path) -> Option<bool> {
++    let mut parts = sign.split('\t');
++    match (parts.next()?, parts.next()?, parts.next()) {
++        ("conf", file, Some(line)) => {
++            let text = std::fs::read_to_string(file).ok()?;
++            Some(text.lines().any(|l| l.trim() == line))
++        }
++        ("rfkill", kind, None) => {
++            let read = |p: PathBuf| std::fs::read_to_string(p).unwrap_or_default();
++            let mut blocked = None;
++            for radio in std::fs::read_dir(rfkill).ok()?.flatten() {
++                if read(radio.path().join("type")).trim() == kind {
++                    let soft = read(radio.path().join("soft")).trim() == "1";
++                    blocked = Some(soft || blocked == Some(true));
++                }
++            }
++            blocked
++        }
++        _ => None,
++    }
++}
++
++/// Whether `name` answers on `port`. Looking the name up can hang for long on a network that just
++/// came up, so it gets a thread and a limit.
++fn reachable(name: &str, port: u16) -> bool {
++    let (tx, rx) = mpsc::channel();
++    let name = name.to_string();
++    std::thread::spawn(move || {
++        let found = (name.as_str(), port).to_socket_addrs();
++        let up = found.is_ok_and(|all| {
++            all.into_iter()
++                .any(|a| TcpStream::connect_timeout(&a, Duration::from_secs(4)).is_ok())
++        });
++        let _ = tx.send(up);
++    });
++    rx.recv_timeout(Duration::from_secs(8)).unwrap_or(false)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    /// A stand-in for nmcli: a script over a folder holding `radio` and `state`, which logs what
++    /// it is told to do. Turning the radio on connects it when the folder has `joins`.
++    fn wifi(name: &str, sign: Option<&str>) -> (&'static Wifi, PathBuf) {
++        use std::os::unix::fs::PermissionsExt;
++        let dir = std::env::temp_dir().join(format!("wifi-{name}-{}", std::process::id()));
++        let _ = std::fs::remove_dir_all(&dir);
++        std::fs::create_dir_all(&dir).unwrap();
++        let script = r#"#!/bin/sh
++cd "$(dirname "$0")"
++case "$*" in
++"radio wifi") cat radio ;;
++"radio wifi on") echo on >> log; echo enabled > radio; [ -e joins ] && echo 100 > state ;;
++"radio wifi off") echo off >> log; echo disabled > radio; echo 20 > state ;;
++"-g GENERAL.STATE"*) echo "$(cat state) (some words)" ;;
++*connect*) echo connect >> log; [ -e joins ] && echo 100 > state ;;
++esac
++exit 0
++"#;
++        let nmcli = dir.join("nmcli");
++        std::fs::write(&nmcli, script).unwrap();
++        std::fs::set_permissions(&nmcli, std::fs::Permissions::from_mode(0o755)).unwrap();
++        std::fs::write(dir.join("joins"), "").unwrap();
++        set(&dir, "enabled", 100);
++        let sign = sign.map(|s| {
++            let path = dir.join("sign");
++            std::fs::write(&path, s.replace("DIR", dir.to_str().unwrap())).unwrap();
++            path
++        });
++        let wifi = Wifi::new(nmcli, sign, dir.join("mark"));
++        (Box::leak(Box::new(wifi)), dir)
++    }
++
++    fn set(dir: &Path, radio: &str, state: u32) {
++        std::fs::write(dir.join("radio"), radio).unwrap();
++        std::fs::write(dir.join("state"), state.to_string()).unwrap();
++    }
++
++    fn log(dir: &Path) -> String {
++        std::fs::read_to_string(dir.join("log")).unwrap_or_default()
++    }
++
++    /// A server to reach, for as long as the listener lives.
++    fn server() -> (std::net::TcpListener, (String, u16)) {
++        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
++        let port = l.local_addr().unwrap().port();
++        (l, ("127.0.0.1".into(), port))
++    }
++
++    #[test]
++    fn a_connection_is_used_as_it_is() {
++        let (w, dir) = wifi("up", None);
++        let (_l, host) = server();
++        assert_eq!(w.wake(host, Ask::Auto), (Reach::Online, false));
++        assert_eq!(log(&dir), "");
++    }
++
++    #[test]
++    fn a_sleeping_connection_is_woken() {
++        let (w, dir) = wifi("asleep", None);
++        let (_l, host) = server();
++        set(&dir, "enabled", 30);
++        assert_eq!(w.wake(host, Ask::Auto), (Reach::Online, true));
++        assert_eq!(log(&dir), "connect\n");
++        assert!(!w.lock().borrowed, "it was on already");
++    }
++
++    /// Off, and not for flight mode: on for the sync, then off again.
++    #[test]
++    fn a_radio_that_was_off_goes_off_again() {
++        let (w, dir) = wifi("off", Some("conf\tDIR/conf\tflight=true"));
++        std::fs::write(dir.join("conf"), "wifi=false\nflight=false\n").unwrap();
++        let (_l, host) = server();
++        set(&dir, "disabled", 20);
++        assert_eq!(w.wake(host, Ask::Auto), (Reach::Online, true));
++        assert!(w.begin(), "a request of this sync");
++        assert!(dir.join("mark").exists());
++        std::thread::sleep(LINGER + 2 * POLL);
++        assert_eq!(log(&dir), "on\n", "off under a request");
++        w.end();
++        std::thread::sleep(LINGER + 4 * POLL);
++        assert_eq!(log(&dir), "on\noff\n");
++        assert!(!dir.join("mark").exists());
++        assert!(!w.begin(), "a page turn's request is not part of a sync");
++    }
++
++    #[test]
++    fn flight_mode_is_left_alone() {
++        let (w, dir) = wifi("flight", Some("conf\tDIR/conf\tflight=true"));
++        std::fs::write(dir.join("conf"), "wifi=false\nflight=true\n").unwrap();
++        set(&dir, "disabled", 20);
++        let (_l, host) = server();
++        for ask in [Ask::Auto, Ask::Manual, Ask::Agreed] {
++            assert_eq!(w.wake(host.clone(), ask), (Reach::Flight, false));
++        }
++        assert_eq!(log(&dir), "");
++    }
++
++    /// The end of flight mode shows at once, and Wi-Fi the tablet switches back on stays on.
++    #[test]
++    fn flight_mode_ends() {
++        let (w, dir) = wifi("landing", Some("conf\tDIR/conf\tflight=true"));
++        let conf = dir.join("conf");
++        std::fs::write(&conf, "flight=true\n").unwrap();
++        set(&dir, "disabled", 20);
++        let (_l, host) = server();
++        assert_eq!(w.wake(host.clone(), Ask::Auto).0, Reach::Flight);
++        assert!(!w.back());
++        std::fs::write(&conf, "flight=false\n").unwrap();
++        assert!(w.back());
++        let tablet = std::thread::spawn({
++            let dir = dir.clone();
++            move || {
++                std::thread::sleep(Duration::from_secs(2));
++                set(&dir, "enabled", 100);
++            }
++        });
++        assert_eq!(w.wake(host, Ask::Auto), (Reach::Online, true));
++        tablet.join().unwrap();
++        assert_eq!(log(&dir), "", "the tablet's own switch");
++        assert!(!w.lock().borrowed);
++    }
++
++    /// A network out of reach is looked at, and never tried again by itself.
++    #[test]
++    fn a_missing_network_comes_back() {
++        let (w, dir) = wifi("missing", None);
++        w.lock().last = Some((Reach::NoNetwork, Instant::now()));
++        set(&dir, "enabled", 30);
++        assert!(!w.back());
++        set(&dir, "enabled", 100);
++        assert!(w.back());
++        assert_eq!(log(&dir), "");
++    }
++
++    /// Nothing tells flight mode from Wi-Fi switched off: only the reader's word turns it on.
++    #[test]
++    fn an_unknown_off_waits_for_the_reader() {
++        let (w, dir) = wifi("unknown", None);
++        set(&dir, "disabled", 20);
++        let (_l, host) = server();
++        assert_eq!(w.wake(host.clone(), Ask::Auto).0, Reach::Off);
++        assert_eq!(w.wake(host.clone(), Ask::Manual).0, Reach::Off);
++        assert_eq!(log(&dir), "");
++        assert_eq!(w.wake(host, Ask::Agreed), (Reach::Online, true));
++        assert_eq!(log(&dir), "on\n");
++    }
++
++    #[test]
++    fn a_silent_service_holds_nothing_up() {
++        let (w, dir) = wifi("silent", None);
++        std::fs::write(dir.join("nmcli"), "#!/bin/sh\nexec sleep 60\n").unwrap();
++        let start = Instant::now();
++        let (_l, host) = server();
++        assert_eq!(w.wake(host, Ask::Auto), (Reach::Online, false));
++        assert!(start.elapsed() < 2 * ANSWER);
++    }
++
++    #[test]
++    fn flight_signs() {
++        let dir = std::env::temp_dir().join(format!("wifi-signs-{}", std::process::id()));
++        for (n, kind, soft) in [(0, "wlan", "1"), (1, "bluetooth", "0")] {
++            let radio = dir.join(format!("rfkill{n}"));
++            std::fs::create_dir_all(&radio).unwrap();
++            std::fs::write(radio.join("type"), format!("{kind}\n")).unwrap();
++            std::fs::write(radio.join("soft"), format!("{soft}\n")).unwrap();
++        }
++        assert_eq!(flight_sign("rfkill\twlan", &dir), Some(true));
++        assert_eq!(flight_sign("rfkill\tbluetooth", &dir), Some(false));
++        assert_eq!(flight_sign("rfkill\tgps", &dir), None);
++        assert_eq!(flight_sign("conf\t/no/such/file\tx=1", &dir), None);
++        assert_eq!(flight_sign("", &dir), None);
++    }
++}
+diff --git a/apps/readest-lite/src-tauri/capabilities/default.json b/apps/readest-lite/src-tauri/capabilities/default.json
+index 393f160..02b9876 100644
+--- a/apps/readest-lite/src-tauri/capabilities/default.json
++++ b/apps/readest-lite/src-tauri/capabilities/default.json
+@@ -4,6 +4,7 @@
+   "windows": ["main"],
+   "permissions": [
+     "core:default",
++    "core:window:allow-destroy",
+     "dialog:default",
+     "turso:default",
+     "fs:default",
+diff --git a/apps/readest-lite/src-tauri/src/main.rs b/apps/readest-lite/src-tauri/src/main.rs
+index 4051b19..b291b64 100644
+--- a/apps/readest-lite/src-tauri/src/main.rs
++++ b/apps/readest-lite/src-tauri/src/main.rs
+@@ -182,6 +182,45 @@ fn plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+ #[global_allocator]
+ static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+ 
++#[derive(serde::Serialize)]
++struct Woken {
++    /// `online`, `off`, `flight`, `no-network` or `unreachable`.
++    reach: &'static str,
++    /// Wi-Fi had to be waited for.
++    waited: bool,
++}
++
++/// Waits until the server of `url` can be reached, waking a reMarkable's Wi-Fi. `ask` says how much
++/// it may do: `auto`, `manual` (the reader asked for this sync) or `agreed` (to turn Wi-Fi on).
++#[tauri::command]
++async fn wake_wifi(url: String, ask: String) -> Result<Woken, String> {
++    use tauri_runtime_blitz::wifi::{Ask, wake};
++    let url = tauri::Url::parse(&url).map_err(|e| e.to_string())?;
++    let host = url.host_str().ok_or("no host")?.to_string();
++    let port = url.port_or_known_default().unwrap_or(443);
++    let ask = match ask.as_str() {
++        "agreed" => Ask::Agreed,
++        "manual" => Ask::Manual,
++        _ => Ask::Auto,
++    };
++    let (reach, waited) =
++        tauri::async_runtime::spawn_blocking(move || wake((host, port), ask))
++            .await
++            .map_err(|e| e.to_string())?;
++    Ok(Woken {
++        reach: reach.name(),
++        waited,
++    })
++}
++
++/// Whether what kept the last `wake_wifi` from a connection is over (flight mode, for one).
++#[tauri::command]
++async fn wifi_back() -> Result<bool, String> {
++    tauri::async_runtime::spawn_blocking(tauri_runtime_blitz::wifi::back)
++        .await
++        .map_err(|e| e.to_string())
++}
++
+ fn main() {
+     plugins(tauri::Builder::<tauri_runtime_blitz::BlitzRuntime>::new())
+         .register_asynchronous_uri_scheme_protocol(range_file::SCHEME, range_file::handle)
+@@ -194,6 +233,8 @@ fn main() {
+             spawn_fresh_browser,
+             set_web_browser_status,
+             allow_paths_in_scopes,
++            wake_wifi,
++            wifi_back,
+             transfer::download_file,
+             transfer::upload_file,
+             epub_parser::parse_epub_metadata,
+@@ -236,6 +277,11 @@ fn main() {
+                 let ua = format!("Mozilla/5.0 (Linux; Readest Lite; {device}) Blitz QuickJS");
+                 script.push_str(&format!(" navigator.userAgent = {};", serde_json::to_string(&ua)?));
+             }
++            // READEST_LITE_NMCLI (the reMarkable's launcher): what syncs asks `wake_wifi` first
++            // (`__READEST_WIFI`).
++            if tauri_runtime_blitz::wifi::managed() {
++                script.push_str(" window.__READEST_WIFI = true;");
++            }
+             // READEST_LITE_NO_KEYBOARD, set when building for the Kindle, which has no keyboard for
+             // apps to use: Readest shows its own (`__READEST_NO_KEYBOARD`).
+             if option_env!("READEST_LITE_NO_KEYBOARD").is_some() {
+diff --git a/apps/readest-lite/src-tauri/src/transfer.rs b/apps/readest-lite/src-tauri/src/transfer.rs
+index 6787494..99acb5b 100644
+--- a/apps/readest-lite/src-tauri/src/transfer.rs
++++ b/apps/readest-lite/src-tauri/src/transfer.rs
+@@ -69,6 +69,7 @@ pub async fn download_file<R: Runtime>(
+ ) -> Result<HashMap<String, String>, String> {
+     let path = ensure_path_allowed(&app, &file_path)?;
+     tauri::async_runtime::spawn_blocking(move || {
++        let _wifi = tauri_runtime_blitz::wifi::request();
+         download(&url, &path, &headers, body, |p| {
+             let _ = on_progress.send(p);
+         })
+@@ -133,6 +134,7 @@ pub async fn upload_file<R: Runtime>(
+ ) -> Result<String, String> {
+     let path = ensure_path_allowed(&app, &file_path)?;
+     tauri::async_runtime::spawn_blocking(move || {
++        let _wifi = tauri_runtime_blitz::wifi::request();
+         upload(&url, &path, &method, &headers, move |p| {
+             let _ = on_progress.send(p);
+         })

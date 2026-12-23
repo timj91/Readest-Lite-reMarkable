@@ -1,0 +1,6 @@
+Readest Lite for reMarkable, started from AppLoad.
+https://github.com/timj91/Readest-Lite-reMarkable
+
+Built from Readest (https://github.com/readest/readest) at 7263d489b, with the changes in the
+repository's patches folder. AGPL-3.0, see LICENSE. THIRD_PARTY_LICENSES.txt lists everything
+inside the program. The fonts are under the SIL Open Font License 1.1.

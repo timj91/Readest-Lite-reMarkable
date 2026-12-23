@@ -1,0 +1,213 @@
+# Test results
+
+Every test, with its result in the last full run, in an emulator. See [Testing](testing.md) for the method and its limits.
+
+| Screen | Passed | Failed | Skipped |
+| --- | --- | --- | --- |
+| Move | 103 of 103 | 0 | 0 |
+| reMarkable 1 and 2 | 103 of 103 | 0 | 0 |
+
+"Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#the-suite).
+
+This page is written by [`scripts/test-report.py`](../scripts/test-report.py) from the suite's own output in [`tests/results`](../tests/results).
+
+## First start and importing
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| The first start shows an empty library. Color matches the screen, page numbers count every turn, and usage statistics are off | Passed | Passed |
+| A book imports and opens | Passed | Passed |
+| The sample libraries for the other tests are whole (1, 16, and 461 books) | Passed | Passed |
+
+Source: [`tests/test_0_import.py`](../tests/test_0_import.py)
+
+## The screen
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| The picture in AppLoad is the same, pixel for pixel, as in a normal window | Passed | Passed |
+| No pixel is see-through | Passed | Passed |
+| An open page at rest refreshes nothing | Passed | Passed |
+| A page turn takes few e-ink refreshes | Passed | Passed |
+| A tablet held sideways still gets a picture | Passed | Passed |
+| The refresh mode can be chosen, and a wrong name for it is ignored | Passed | Passed |
+
+Source: [`tests/test_1_screen.py`](../tests/test_1_screen.py)
+
+## Touch, pen, and buttons
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| Taps turn one page forward and back | Passed | Passed |
+| Swipes turn one page each way | Passed | Passed |
+| Page and arrow keys turn pages | Passed | Passed |
+| Quick taps in a row all count | Passed | Passed |
+| Hold and drag with a finger selects text | Passed | Passed |
+| Hold and drag with the pen selects text | Passed | Passed |
+| A palm on the glass while using the pen changes nothing | Passed | Passed |
+| The toolbar at the top edge takes taps | Passed | Passed |
+| Pulling down AppLoad's bar leaves the page alone | Passed | Passed |
+| A finger that slides off the window doesn't tap a corner | Passed | Passed |
+| A finger that AppLoad never reports as lifted doesn't lock the screen | Passed | Passed |
+| A resting finger that AppLoad reports twice turns one page, not two | Passed | Passed |
+| A flood of touch events leaves it answering | Passed | Passed |
+| Messages it doesn't know are ignored | Passed | Passed |
+
+Source: [`tests/test_2_input.py`](../tests/test_2_input.py)
+
+## The page, measured on the picture
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| The page fills the screen, and no text runs off it | Passed | Passed |
+| Taps and swipes turn one page | Passed | Passed |
+| The finger selects the words it touches, near the top and near the bottom | Passed | Passed, second run |
+| The pen selects the words it touches, near the top and near the bottom | Passed | Passed, second run |
+| Two columns have a clear gap between them | Passed | Passed |
+| A highlight is kept and synced | Passed | Passed |
+
+Source: [`tests/test_9_size.py`](../tests/test_9_size.py)
+
+## Reading and highlights
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| All five highlight colors show at full strength, the text under them stays black, and they survive a close and a restart | Passed | Passed |
+| With color off, highlights are black and white | Passed | Passed |
+| The reading position is kept after a close and a restart | Passed | Passed |
+| Two columns with wider margins | Passed | Passed |
+| The contents panel jumps to a chapter | Passed | Passed |
+| 150 page turns in a row, and memory doesn't grow | Passed | Passed |
+
+Source: [`tests/test_3_reader.py`](../tests/test_3_reader.py)
+
+## Page numbers
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| Every one of 20 turns changes the page number | Passed | Passed |
+| The same, in two columns | Passed | Passed |
+
+Source: [`tests/test_9_pages.py`](../tests/test_9_pages.py)
+
+## Settings
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| The scrollbar stays on the screen and follows the page | Passed | Passed |
+
+Source: [`tests/test_9_settings.py`](../tests/test_9_settings.py)
+
+## Libraries and odd files
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| A library of 461 books opens, scrolls, and opens a book | Passed | Passed |
+| A very long book opens and closes | Passed | Passed |
+| File names with accents, spaces, and Chinese characters work | Passed | Passed |
+| Broken files are turned away, and the library stays whole | Passed | Passed |
+
+Source: [`tests/test_5_library.py`](../tests/test_5_library.py)
+
+## Setting up by touch alone
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| Importing a book with the + button | Passed | Passed |
+| Signing in on the on-screen keyboard, and getting the library | Passed | Passed |
+| A wrong password says so | Passed | Passed |
+
+Source: [`tests/test_8_by_hand.py`](../tests/test_8_by_hand.py)
+
+## Sync, against a local copy of Readest's own sync code
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| The reading position goes both ways | Passed | Passed |
+| Highlights go both ways | Passed | Passed |
+| A deleted highlight is deleted everywhere | Passed | Passed |
+| The same highlight recolored on two devices settles on one color | Passed | Passed |
+| Changes made offline on two devices both survive | Passed | Passed |
+| Offline changes are sent once the tablet is back online | Passed | Passed |
+| A server that fails or never answers never stops the reading | Passed | Passed |
+| A book added on another device downloads and opens | Passed | Passed |
+| Signing in on an empty tablet leaves a 461-book library whole | Passed | Passed |
+| Closing the app while the library is still loading loses no books | Passed | Passed |
+
+Source: [`tests/test_7_sync.py`](../tests/test_7_sync.py)
+
+## Copying a whole library from a Mac
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| 462 books and a highlight arrive whole, nothing changes on the Mac, and signing in downloads nothing and leaves the account as it was | Passed | Passed, second run |
+| It stops, and leaves the tablet as it was, when the tablet can't be reached, the connection breaks, a file arrives damaged, the app isn't installed or is open, or there is no library | Passed | Passed |
+
+Source: [`tests/test_9_sideload.py`](../tests/test_9_sideload.py)
+
+## Wi-Fi
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| Opening a book turns Wi-Fi on, syncs, and turns it off | Passed | Passed |
+| Page turns never turn it on, and closing the book sends the place | Passed | Passed |
+| Reading on after a sync doesn't keep it on | Passed | Passed |
+| Going back to the library sends the place | Passed | Passed |
+| A highlight turns it on, and it goes off again | Passed | Passed |
+| Opening the library updates it, and a book downloads | Passed | Passed |
+| Signing in turns it on | Passed | Passed |
+| Starting again while the last page is still being sent | Passed | Passed |
+| Wi-Fi switched off by hand during a sync stays off | Passed | Passed |
+| If the app is killed during a sync, Wi-Fi still goes off | Passed | Passed |
+| With Wi-Fi already on, page turns send the place | Passed | Passed |
+| A closed book's changes go out with another book's sync | Passed | Passed |
+| A sleeping connection is woken, and left on | Passed | Passed |
+| A network that takes 14 seconds to join | Passed | Passed |
+| The tablet goes to sleep in the middle of a sync | Passed | Passed |
+| The tablet sleeps and wakes with the app open | Passed | Passed |
+| The connection drops in the middle of sending | Passed | Passed |
+| The connection drops during a download | Passed | Passed |
+| With no network in reach, it says so in full and gives up | Passed | Passed |
+| Flight mode is never touched, and the message about it shows in full | Passed | Passed |
+| When flight mode ends, an open library syncs by itself | Passed | Passed |
+| When flight mode ends, an open book syncs by itself | Passed | Passed |
+| If it can't tell flight mode from Wi-Fi off, it asks first | Passed | Passed |
+| Being offline for long doesn't sign the user out | Passed | Passed |
+| The flight mode check finds the setting that tells them apart | Passed | Passed |
+| The flight mode check finds a blocked radio | Passed | Passed |
+| The flight mode check says when it can't tell | Passed | Passed |
+| Steps done wrong in the flight mode check save nothing | Passed | Passed |
+
+Source: [`tests/test_9_wifi.py`](../tests/test_9_wifi.py)
+
+## Starting, closing, and trouble
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| Ten starts in a row leave nothing behind | Passed | Passed |
+| The X closes the app | Passed | Passed |
+| Killed in the middle of things, it loses nothing that was saved | Passed | Passed |
+| The tablet's own interface restarts under it | Passed | Passed |
+| The tablet sleeps and wakes | Passed | Passed |
+| A full disk | Passed | Passed, second run |
+| Damaged settings and library files | Passed | Passed |
+| Started without AppLoad, it says so and quits | Passed | Passed |
+| AppLoad is gone | Passed | Passed |
+| AppLoad refuses the window | Passed | Passed |
+| AppLoad gives it too little memory | Passed | Passed |
+| AppLoad gives it a bad window number | Passed | Passed |
+
+Source: [`tests/test_4_lifecycle.py`](../tests/test_4_lifecycle.py)
+
+## The download
+
+| Test | Move | reMarkable 1 and 2 |
+| --- | --- | --- |
+| The program runs on this processor and needs no libraries | Passed | Passed |
+| The start script is sound | Passed | Passed |
+| The start script knows every model | Passed | Passed |
+| A second start keeps the settings | Passed | Passed |
+| The manifest has what AppLoad reads | Passed | Passed |
+| The app's messages match AppLoad's own source code | Passed | Passed |
+
+Source: [`tests/test_6_package.py`](../tests/test_6_package.py)
