@@ -42,3 +42,9 @@ Edit the files in `readest/`, build, and run [the tests](testing.md#running-the-
 ```sh
 cd readest && git diff > my-change.patch
 ```
+
+## Publishing a release
+
+1. Build, test, and package both versions, and run `scripts/source-archive.sh`.
+2. `scripts/stage-release.sh VERSION NOTES.md` puts the files on a temporary branch, `release-files-VERSION`.
+3. `scripts/publish-release.sh VERSION` creates the release from that branch, downloads it again, and compares the checksums. It needs a GitHub login that may write to the repository, and runs on a Mac or Linux.
