@@ -3,7 +3,7 @@
 #   scripts/publish-release.sh 0.1.0
 # The branch holds the downloads (split into parts under 50 MB), install.sh, SHA256SUMS, TITLE and
 # NOTES.md.
-# scripts/stage-release.sh makes it. Runs on a Mac or Linux, and needs git and a signed-in gh.
+# scripts/stage-release.sh makes it, and this script deletes it at the end. Runs on a Mac or Linux, and needs git and a signed-in gh.
 set -euo pipefail
 V=${1:?which version?} REPO=${REPO:-timj91/Readest-Lite-reMarkable}
 B=release-files-$V TAG=v$V URL=${URL:-https://github.com/$REPO.git}
@@ -21,4 +21,5 @@ gh release create "$TAG" $FILES SHA256SUMS -R "$REPO" --draft --target "$(cat ..
 gh release edit "$TAG" -R "$REPO" --draft=false --latest
 mkdir "$T/back" && cd "$T/back" && gh release download "$TAG" -R "$REPO" && sum SHA256SUMS
 echo "Released: https://github.com/$REPO/releases/tag/$TAG"
-echo "To remove the files' branch: git push $URL --delete $B"
+# the release has the files now, and GitHub offers a pull request for any branch it finds
+gh api -X DELETE "repos/$REPO/git/refs/heads/$B" && echo "Deleted the branch $B"

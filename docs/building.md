@@ -54,4 +54,4 @@ cd readest && git diff > my-change.patch
 
 1. Set `VERSION` in `scripts/install.sh`. Build, test, and package both versions, and run `scripts/source-archive.sh`.
 2. `scripts/stage-release.sh VERSION NOTES.md` puts the files on a temporary branch, `release-files-VERSION`.
-3. `scripts/publish-release.sh VERSION` creates the release from that branch, downloads it again, and compares the checksums. It needs a GitHub login that may write to the repository, and runs on a Mac or Linux.
+3. `scripts/publish-release.sh VERSION` creates the release from that branch, downloads it again, compares the checksums, and deletes the branch. It needs a GitHub login that may write to the repository, and runs on a Mac or Linux.
