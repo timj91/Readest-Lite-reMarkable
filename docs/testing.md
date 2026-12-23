@@ -14,7 +14,7 @@ Each test operates the app through its interface, then checks the picture on the
 
 There are 107 tests. **[Results for each test](test-results.md)**
 
-All of them were run on version 0.1.3, for every tablet.
+All of them were run on version 0.1.4 for the Paper Pro and the Move. For the reMarkable 1 and 2, they were last run on version 0.1.3. The 0.1.4 build for those two wasn't tested.
 
 Some tests failed at first and passed when run again:
 
@@ -23,6 +23,7 @@ Some tests failed at first and passed when run again:
 - **0.1.1, Move:** the new flight mode test failed because another test running at the same time stopped its app. The suite was corrected, and the test then passed three times out of three.
 - **0.1.3, all tablets:** two faults in the app were found and corrected. The library could stay blank after a quick flick, and Wi-Fi that was switched off by hand during a sync could come back on. The app's own unit tests now cover both.
 - **0.1.3, Paper Pro:** the first sign-in with a library of 461 books was slow while other tests ran, and the app then took longer than 5 seconds to close. Alone, it passed, and took as long as in 0.1.2.
+- **0.1.4, Move:** highlights that go both ways between two devices failed once, at the step that picks a color, while other work loaded the computer. It then passed 10 times out of 10.
 
 The results mark a test "second run" when its latest result came from a second run.
 
@@ -76,7 +77,7 @@ Device testing found five problems that the suite had missed. All are fixed. Eac
 
 ## Not tested
 
-- The reMarkable 1 and 2 on a device. They are built and tested in an emulator only, each at its own screen size.
+- The reMarkable 1 and 2 on a device. They were last tested in an emulator, each at its own screen size, with version 0.1.3. Later builds for them are untested until someone reports a problem on one.
 - Battery use.
 
 ## Running the suite

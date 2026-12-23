@@ -23,6 +23,6 @@
 
 ## Not tested
 
-- The reMarkable 1 and 2, on a device.
+- The reMarkable 1 and 2, on a device. In an emulator, version 0.1.3 was the last one tested for them.
 - Battery use over time.
 - OS versions other than 3.29.

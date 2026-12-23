@@ -6,6 +6,7 @@ Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/72
 
 - The library shows sooner after a book is closed, and the covers show with it instead of after it ([#1](https://github.com/timj91/Readest-Lite-reMarkable/issues/1)).
 - The About window shows the Readest version and the version of Readest Lite for reMarkable ([#2](https://github.com/timj91/Readest-Lite-reMarkable/issues/2)).
+- Tested for the Paper Pro and the Move. The build for the reMarkable 1 and 2 wasn't tested; 0.1.3 was the last version tested for them, in an emulator.
 
 ## 0.1.3
 

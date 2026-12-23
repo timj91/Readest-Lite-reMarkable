@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Writes docs/test-results.md from the suite's results:
-    scripts/test-report.py 'Move=tests/results/move.json' 'Paper Pro=tests/results/paper-pro.json' 'reMarkable 1 and 2=tests/results/rm1-rm2.json' > docs/test-results.md
+    scripts/test-report.py 'Move, 0.1.4=tests/results/move.json' 'Paper Pro, 0.1.4=tests/results/paper-pro.json' 'reMarkable 1 and 2, 0.1.3=tests/results/rm1-rm2.json' > docs/test-results.md
+with the version that each one was run on.
 Fails if a test has no description here, or a description has no test."""
 import json, sys
 
@@ -138,7 +139,7 @@ if known != set(got): sys.exit(f'no description: {sorted(set(got) - known)}\nno 
 word = {'pass': 'Passed', 'FAIL': '**Failed**', 'skip': 'Skipped'}
 total = len(known); tally = {m: {h: sum(got[k].get(m, ('none',))[0] == h for k in known) for h in word} for m, _ in runs}
 print('# Test results\n')
-print('Every test, with its result in the last full run, in an emulator. See [Testing](testing.md) for the method and its limits.\n')
+print('Every test, with its result in the last full run for each screen, in an emulator. The version it was run on is beside the screen. See [Testing](testing.md) for the method and its limits.\n')
 print('| Screen | Passed | Failed | Skipped |\n| --- | --- | --- | --- |')
 for m, _ in runs: t = tally[m]; print(f"| {m} | {t['pass']} of {total} | {t['FAIL']} | {t['skip']} |")
 print('\n"Passed, second run" means that it failed in the full run and passed when it was run again. [What happened](testing.md#automated-suite).') if any('second run' in v[1] for g in got.values() for v in g.values()) else None

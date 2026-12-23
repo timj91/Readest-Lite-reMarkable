@@ -47,12 +47,12 @@ cd readest && git diff > my-change.patch
 
 1. Put the new commit in `READEST_VERSION`, remove `readest/`, and run `scripts/fetch.sh`. It stops at a patch that no longer applies.
 2. Resolve the conflicts in `readest/`, and write the patches again with `git diff`.
-3. Build both versions, and run [the suite](testing.md#running-the-suite) for every model.
+3. Build both versions, and run [the suite](testing.md#running-the-suite) for the Paper Pro and the Move.
 4. Update the Readest version in the README and the changelog.
 
 ## Publishing a release
 
 1. Set `VERSION` in `scripts/install.sh`. Build and package both versions, and run `scripts/source-archive.sh`.
-2. Run the full suite once for every model. After a small fix, run only the tests it touches (`-k`, or `--again` for those that failed). `docs/testing.md` says what was run again.
+2. Run the full suite once for the Paper Pro and once for the Move. Run it for the reMarkable 1 and 2 only when a problem was reported on one of them since their last run. `docs/testing.md`, `docs/test-results.md`, and the release notes say which version was last tested for them. After a small fix, run only the tests it touches (`-k`, or `--again` for those that failed). `docs/testing.md` says what was run again.
 3. `scripts/stage-release.sh VERSION NOTES.md` puts the files on a temporary branch, `release-files-VERSION`.
 4. `scripts/publish-release.sh VERSION` creates the release from that branch, downloads it again, compares the checksums, and deletes the branch. It needs a GitHub login that may write to the repository, and runs on a Mac or Linux.
