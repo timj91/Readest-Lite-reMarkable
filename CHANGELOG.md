@@ -18,7 +18,7 @@ Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/72
 - On color screens, every green highlight is drawn in one light green, the green of reMarkable's own highlighter. The default green was too dark. The colors saved and synced don't change.
 - The color picker shows the colors as they look on the page.
 - In a book's list of annotations, each highlight has a dot in its color. The dots were black.
-- The selected area is sent to the screen once more after the finger lifts. On a Paper Pro, some selected words could stay white, probably because the screen skipped a small update.
+- The selected area is sent to the screen once more after the finger lifts. This was meant to stop parts of a selection from staying white on the Paper Pro. It didn't ([#4](https://github.com/timj91/Readest-Lite-reMarkable/issues/4)).
 - Tested for the Paper Pro and the Move. The build for the reMarkable 1 and 2 wasn't tested; 0.1.3 was the last version tested for them, in an emulator.
 
 ## 0.1.4

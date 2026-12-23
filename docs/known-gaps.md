@@ -17,6 +17,7 @@
 - reMarkable's own sync may start when Wi-Fi comes on, and be interrupted when it goes off.
 - The tablet's Wi-Fi switch may show the wrong state while the app has Wi-Fi on.
 - A quick flick can be ignored while the app is busy. The next one works.
+- On the Paper Pro, the right end of some selected lines can stay white. The highlight made from the selection covers all of it ([#4](https://github.com/timj91/Readest-Lite-reMarkable/issues/4)).
 - After a selection is closed, one or two rows of pixels at the top of an "f" can be missing until the next page turn.
 - If the tablet's storage is full, changes made since the last successful save are lost when the app closes, without a message. Earlier data is kept.
 - If the battery runs out during a sync, Wi-Fi may stay on.
