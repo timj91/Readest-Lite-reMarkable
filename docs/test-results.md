@@ -4,9 +4,9 @@ Every test, with its result in the last full run for each screen, in an emulator
 
 | Screen | Passed | Failed | Skipped |
 | --- | --- | --- | --- |
-| Move, 0.1.6 | 116 of 116 | 0 | 0 |
-| Paper Pro, 0.1.6 | 114 of 116 | 2 | 0 |
-| reMarkable 1 and 2, 0.1.3 | 107 of 116 | 0 | 0 |
+| Move, 0.1.7 | 119 of 119 | 0 | 0 |
+| Paper Pro, 0.1.7 | 119 of 119 | 0 | 0 |
+| reMarkable 1 and 2, 0.1.3 | 107 of 119 | 0 | 0 |
 
 "Second run" means that the test failed in the full run, and this is its result when it was run again. [What happened](testing.md#automated-suite).
 
@@ -14,7 +14,7 @@ This page is written by [`scripts/test-report.py`](../scripts/test-report.py) fr
 
 ## First start and importing
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | The first start shows an empty library. Color matches the screen, page numbers count every turn, and usage statistics are off | Passed | Passed | Passed |
 | A book imports and opens | Passed | Passed | Passed |
@@ -24,7 +24,7 @@ Source: [`tests/test_0_import.py`](../tests/test_0_import.py)
 
 ## The screen
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | The picture in AppLoad is the same, pixel for pixel, as in a normal window | Passed | Passed | Passed |
 | No pixel is see-through | Passed | Passed | Passed |
@@ -38,14 +38,14 @@ Source: [`tests/test_1_screen.py`](../tests/test_1_screen.py)
 
 ## Touch, pen, and buttons
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | Taps turn one page forward and back | Passed | Passed | Passed |
 | Swipes turn one page each way | Passed | Passed | Passed |
 | Page and arrow keys turn pages | Passed | Passed | Passed |
 | Quick taps in a row all count | Passed | Passed | Passed |
 | Hold and drag with a finger selects text | Passed | Passed | Passed |
-| After a slow drag over several lines, the selected area is sent to the screen once more, and only once | Passed | Passed | Not run |
+| In justified text, a selection reaches the end of every line | Passed | Passed | Not run |
 | Hold and drag with the pen selects text | Passed | Passed | Passed |
 | A palm on the glass while using the pen changes nothing | Passed | Passed | Passed |
 | The toolbar at the top edge takes taps | Passed | Passed | Passed |
@@ -60,7 +60,7 @@ Source: [`tests/test_2_input.py`](../tests/test_2_input.py)
 
 ## The page, measured on the picture
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | The page fills the screen, and no text runs off it | Passed | Passed | Passed |
 | Taps and swipes turn one page | Passed | Passed | Passed |
@@ -73,11 +73,12 @@ Source: [`tests/test_9_size.py`](../tests/test_9_size.py)
 
 ## Reading and highlights
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | All five highlight colors show at full strength, the text under them stays black, and they survive a close and a restart | Passed | Passed | Passed |
 | A darker green from another device shows in the light green, and the saved color stays | Passed | Passed | Not run |
 | Each highlight in the list of annotations has a dot in its color | Passed | Passed | Not run |
+| The list of annotations has the book's font size, with no space between its lines | Passed | Passed | Not run |
 | With color off, highlights are black and white | Passed | Passed | Passed |
 | The reading position is kept after a close and a restart | Passed | Passed | Passed |
 | Two columns with wider margins | Passed | Passed | Passed |
@@ -88,7 +89,7 @@ Source: [`tests/test_3_reader.py`](../tests/test_3_reader.py)
 
 ## Page numbers
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | Every one of 20 turns changes the page number | Passed | Passed | Passed |
 | The same, in two columns | Passed | Passed | Passed |
@@ -97,17 +98,19 @@ Source: [`tests/test_9_pages.py`](../tests/test_9_pages.py)
 
 ## Settings
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
+| Rows stand close on every page, nothing in them is cut off or sticks out, and each switch takes only its own taps | Passed | Passed | Not run |
+| The boxes have as much space above and below their rows as at their sides | Passed | Passed | Not run |
 | The scrollbar stays on the screen and follows the page | Passed | Passed | Passed |
 
 Source: [`tests/test_9_settings.py`](../tests/test_9_settings.py)
 
 ## Libraries and odd files
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
-| A library of 461 books opens, scrolls, and opens a book | Passed | **Failed**, second run | Passed |
+| A library of 461 books opens, scrolls, and opens a book | Passed | Passed, second run | Passed |
 | A very long book opens and closes | Passed | Passed | Passed |
 | File names with accents, spaces, and Chinese characters work | Passed | Passed | Passed |
 | Broken files are turned away, and the library stays whole | Passed | Passed | Passed |
@@ -116,19 +119,19 @@ Source: [`tests/test_5_library.py`](../tests/test_5_library.py)
 
 ## Closing a book
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | The library shows at once, and is then replaced by the new one | Passed | Passed | Not run |
 | A tap on a book before the new library is ready opens that book | Passed | Passed | Not run |
 | A tap where the new library has another book opens nothing | Passed | Passed | Not run |
-| A library that was scrolled down stays where it was | Passed | **Failed**, second run | Not run |
+| A library that was scrolled down stays where it was | Passed | Passed, second run | Not run |
 | When the book can't be saved, the question about it shows | Passed | Passed | Not run |
 
 Source: [`tests/test_9_closing.py`](../tests/test_9_closing.py)
 
 ## Setting up by touch alone
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | Importing a book with the + button | Passed | Passed | Passed |
 | Signing in on the on-screen keyboard, and getting the library | Passed | Passed | Passed |
@@ -138,7 +141,7 @@ Source: [`tests/test_8_by_hand.py`](../tests/test_8_by_hand.py)
 
 ## Sync, against a local copy of Readest's own sync code
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | The reading position goes both ways | Passed | Passed | Passed |
 | Highlights go both ways | Passed | Passed | Passed |
@@ -155,7 +158,7 @@ Source: [`tests/test_7_sync.py`](../tests/test_7_sync.py)
 
 ## The install script
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | It recognizes the tablet, the OS, AppLoad and its version, and an open app, and stops without a change when something is wrong | Passed | Passed | Passed |
 | It uses an SSH key, finds the connected tablet by its name in the SSH settings, and asks for a password only when no key works | Passed | Passed | Passed |
@@ -165,7 +168,7 @@ Source: [`tests/test_9_install.py`](../tests/test_9_install.py)
 
 ## Copying a whole library from a Mac
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | 462 books and a highlight arrive whole, nothing changes on the Mac, and signing in downloads nothing and leaves the account as it was | Passed | Passed | Passed |
 | It stops, and leaves the tablet as it was, when the tablet can't be reached, the connection breaks, a file arrives damaged, the app isn't installed or is open, or there is no library | Passed | Passed | Passed |
@@ -174,7 +177,7 @@ Source: [`tests/test_9_sideload.py`](../tests/test_9_sideload.py)
 
 ## Wi-Fi
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | Opening a book turns Wi-Fi on, syncs, and turns it off | Passed | Passed | Passed |
 | Page turns never turn it on, and closing the book sends the place | Passed | Passed | Passed |
@@ -210,7 +213,7 @@ Source: [`tests/test_9_wifi.py`](../tests/test_9_wifi.py)
 
 ## Starting, closing, and trouble
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | Ten starts in a row leave nothing behind | Passed | Passed | Passed |
 | The X closes the app | Passed | Passed | Passed |
@@ -229,7 +232,7 @@ Source: [`tests/test_4_lifecycle.py`](../tests/test_4_lifecycle.py)
 
 ## The download
 
-| Test | Move, 0.1.6 | Paper Pro, 0.1.6 | reMarkable 1 and 2, 0.1.3 |
+| Test | Move, 0.1.7 | Paper Pro, 0.1.7 | reMarkable 1 and 2, 0.1.3 |
 | --- | --- | --- | --- |
 | The program runs on this processor and needs no libraries | Passed | Passed | Passed |
 | The start script is sound | Passed | Passed | Passed |

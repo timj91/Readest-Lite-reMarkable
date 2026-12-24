@@ -24,7 +24,7 @@ GROUPS = [
   'test_page_buttons': 'Page and arrow keys turn pages',
   'test_quick_turns_all_count': 'Quick taps in a row all count',
   'test_finger_hold_and_drag_selects': 'Hold and drag with a finger selects text',
-  'test_a_slow_drag_is_sent_once_more': 'After a slow drag over several lines, the selected area is sent to the screen once more, and only once',
+  'test_a_selection_reaches_the_end_of_every_line': 'In justified text, a selection reaches the end of every line',
   'test_pen_hold_and_drag_selects': 'Hold and drag with the pen selects text',
   'test_a_palm_under_the_pen_changes_nothing': 'A palm on the glass while using the pen changes nothing',
   'test_the_toolbar_at_the_top_edge_still_takes_taps': 'The toolbar at the top edge takes taps',
@@ -45,6 +45,7 @@ GROUPS = [
   'test_all_five_colours_show_and_survive_a_close_from_appload': 'All five highlight colors show at full strength, the text under them stays black, and they survive a close and a restart',
   'test_a_green_picked_elsewhere_shows_in_the_same_one': 'A darker green from another device shows in the light green, and the saved color stays',
   'test_the_list_shows_each_colour': "Each highlight in the list of annotations has a dot in its color",
+  'test_the_list_has_the_size_of_the_book_and_close_lines': "The list of annotations has the book's font size, with no space between its lines",
   'test_without_colour_mode_highlights_are_black_and_white': 'With color off, highlights are black and white',
   'test_the_place_is_kept': 'The reading position is kept after a close and a restart',
   'test_two_columns_with_wider_margins': 'Two columns with wider margins',
@@ -54,6 +55,8 @@ GROUPS = [
   'test_every_turn_changes_it': 'Every one of 20 turns changes the page number',
   'test_every_turn_changes_it_in_two_columns': 'The same, in two columns'}),
  ('test_9_settings', 'Settings', {
+  'test_rows_stand_close_and_each_switch_takes_its_own_taps': 'Rows stand close on every page, nothing in them is cut off or sticks out, and each switch takes only its own taps',
+  'test_a_box_has_as_much_space_above_and_below_as_at_its_sides': 'The boxes have as much space above and below their rows as at their sides',
   'test_the_scrollbar_stays_and_follows': 'The scrollbar stays on the screen and follows the page'}),
  ('test_5_library', 'Libraries and odd files', {
   'test_461_books_open_scroll_and_read': 'A library of 461 books opens, scrolls, and opens a book',

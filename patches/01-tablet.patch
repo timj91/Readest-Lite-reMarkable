@@ -172,7 +172,7 @@ index 2222a80..c7e2e78 100644
  macos-private-api = ["tauri-runtime/macos-private-api"]
  
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
-index 821c710..e0b1128 100644
+index 821c710..61fe8b0 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
 @@ -4,9 +4,13 @@
@@ -190,7 +190,7 @@ index 821c710..e0b1128 100644
  use x11rb::connection::{Connection, RequestConnection as _};
  use x11rb::properties::WmSizeHints;
  use x11rb::protocol::Event;
-@@ -34,13 +38,122 @@ pub(crate) enum Input {
+@@ -34,13 +38,69 @@ pub(crate) enum Input {
  }
  
  pub(crate) struct Display {
@@ -205,59 +205,6 @@ index 821c710..e0b1128 100644
      /// The cairo frame `last` was made from (BGRX rows), to find what the next one changes.
      prev: Mutex<Vec<u8>>,
 +    kept: Arc<Mutex<Kept>>,
-+    dragged: Arc<Mutex<Dragged>>,
-+}
-+
-+/// What was sent to the screen while a finger moved on it. A selection grows by a few words at a
-+/// time, each a small update on top of the last, and a reMarkable's screen now and then drops
-+/// one of them: those words stayed white in a black selection until something else drew there.
-+/// So once the finger is up and the screen has had its time, all of it is sent once more.
-+#[derive(Default)]
-+struct Dragged {
-+    down: bool,
-+    /// Frames sent with the finger down.
-+    frames: usize,
-+    /// The box of them all, and of those since.
-+    sent: Option<Rect>,
-+    last: Option<Instant>,
-+}
-+
-+/// How long after the last frame of a drag it is sent again.
-+const RESEND_AFTER: Duration = Duration::from_millis(600);
-+
-+impl Dragged {
-+    fn input(&mut self, input: &Input) {
-+        if let Input::Pointer { down, .. } = *input {
-+            self.down = down;
-+            // a tap, or a swipe that turned the page
-+            if self.frames < 2 {
-+                (self.frames, self.sent) = (0, None);
-+            }
-+        }
-+    }
-+
-+    fn sent(&mut self, r: Rect, now: Instant) {
-+        if self.down {
-+            self.frames += 1;
-+        } else if self.frames < 2 {
-+            return;
-+        }
-+        self.sent = Some(self.sent.map_or(r, |s| {
-+            (s.0.min(r.0), s.1.min(r.1), s.2.max(r.2), s.3.max(r.3))
-+        }));
-+        self.last = Some(now);
-+    }
-+
-+    /// When to send it again: not while a finger is down.
-+    fn due(&self) -> Option<Instant> {
-+        (!self.down && self.sent.is_some()).then_some(self.last? + RESEND_AFTER)
-+    }
-+
-+    fn take(&mut self, now: Instant) -> Option<Rect> {
-+        self.due().filter(|d| *d <= now)?;
-+        self.frames = 0;
-+        self.sent.take()
-+    }
 +}
 +
 +/// A picture of the page to show again while the page works on the next one: the library, from
@@ -315,7 +262,7 @@ index 821c710..e0b1128 100644
  }
  
  impl Display {
-@@ -51,13 +164,34 @@ impl Display {
+@@ -51,13 +111,24 @@ impl Display {
          w: u32,
          h: u32,
          title: &str,
@@ -327,32 +274,22 @@ index 821c710..e0b1128 100644
              .filter(|v| !v.is_empty() && v != "0")?;
 +        let kept = Arc::<Mutex<Kept>>::default();
 +        let taken = kept.clone();
-+        let dragged = Arc::<Mutex<Dragged>>::default();
-+        let moved = dragged.clone();
 +        let on_input = move |input: Input| {
-+            moved.lock().unwrap().input(&input);
 +            if !taken.lock().unwrap().takes(&input) {
 +                on_input(input);
 +            }
 +        };
 +        #[cfg(target_os = "linux")]
 +        if mode == "qtfb" {
-+            return Self::open_qtfb(w as u16, h as u16, (kept, dragged), on_input);
++            return Self::open_qtfb(w as u16, h as u16, kept, on_input);
 +        }
          let title = std::env::var("BLITZ_TAURI_WM_NAME").unwrap_or_else(|_| title.into());
 -        match Self::open(w as u16, h as u16, &title, mode == "gray", on_input) {
-+        match Self::open(
-+            w as u16,
-+            h as u16,
-+            &title,
-+            mode == "gray",
-+            (kept, dragged),
-+            on_input,
-+        ) {
++        match Self::open(w as u16, h as u16, &title, mode == "gray", kept, on_input) {
              Ok(d) => Some(d),
              Err(e) => {
                  log::error!("BLITZ_TAURI_WINDOW: no X11 window: {e}");
-@@ -66,11 +200,48 @@ impl Display {
+@@ -66,11 +137,47 @@ impl Display {
          }
      }
  
@@ -361,7 +298,7 @@ index 821c710..e0b1128 100644
 +    fn open_qtfb(
 +        w: u16,
 +        h: u16,
-+        (kept, dragged): (Arc<Mutex<Kept>>, Arc<Mutex<Dragged>>),
++        kept: Arc<Mutex<Kept>>,
 +        on_input: impl Fn(Input) + Send + Sync + 'static,
 +    ) -> Option<Self> {
 +        match crate::qtfb::Qtfb::open(w, h) {
@@ -381,7 +318,6 @@ index 821c710..e0b1128 100644
 +                    last: Arc::default(),
 +                    prev: Mutex::default(),
 +                    kept,
-+                    dragged,
 +                })
 +            }
 +            Err(e) => {
@@ -397,11 +333,11 @@ index 821c710..e0b1128 100644
          h: u16,
          title: &str,
          gray: bool,
-+        (kept, dragged): (Arc<Mutex<Kept>>, Arc<Mutex<Dragged>>),
++        kept: Arc<Mutex<Kept>>,
          on_input: impl Fn(Input) + Send + 'static,
      ) -> Result<Self, Box<dyn std::error::Error>> {
          let (conn, screen_num) = RustConnection::connect(None)?;
-@@ -139,11 +310,14 @@ impl Display {
+@@ -139,11 +246,13 @@ impl Display {
              format,
          };
          let d = Self {
@@ -414,11 +350,10 @@ index 821c710..e0b1128 100644
              last: Arc::default(),
              prev: Mutex::default(),
 +            kept,
-+            dragged,
          };
          let (last, (cw, ch)) = (d.last.clone(), (f32::from(w), f32::from(h)));
          std::thread::spawn(move || {
-@@ -193,22 +367,117 @@ impl Display {
+@@ -193,22 +302,103 @@ impl Display {
          Ok(d)
      }
  
@@ -500,7 +435,6 @@ index 821c710..e0b1128 100644
 +        );
 +        if let Some(rect) = rect {
 +            self.send(&shown, rect);
-+            self.dragged.lock().unwrap().sent(rect, Instant::now());
          }
          rect
      }
@@ -513,19 +447,6 @@ index 821c710..e0b1128 100644
 +        };
 +        if let Err(e) = sent {
 +            log::error!("BLITZ_TAURI_WINDOW: {e}");
-+        }
-+    }
-+
-+    /// When `resend` has something to do.
-+    pub fn resend_at(&self) -> Option<Instant> {
-+        self.dragged.lock().unwrap().due()
-+    }
-+
-+    /// Sends what a drag drew once more, when it is time (see `Dragged`).
-+    pub fn resend(&self) {
-+        let rect = self.dragged.lock().unwrap().take(Instant::now());
-+        if let Some(rect) = rect {
-+            self.send(&self.last.lock().unwrap(), rect);
 +        }
 +    }
 +}
@@ -543,7 +464,7 @@ index 821c710..e0b1128 100644
  }
  
  /// The window frames go to.
-@@ -226,6 +495,9 @@ struct Target {
+@@ -226,6 +416,9 @@ struct Target {
  enum PixelFormat {
      /// 32 bits per pixel, BGRX; `gray` shows the frame as an e-ink screen would.
      Bgrx { gray: bool },
@@ -553,7 +474,7 @@ index 821c710..e0b1128 100644
      /// 8 bits per pixel on a StaticGray visual (Kindle's X server); `invert` when white is 0.
      Gray8 { invert: bool },
  }
-@@ -234,7 +506,7 @@ impl PixelFormat {
+@@ -234,7 +427,7 @@ impl PixelFormat {
      fn bytes(self) -> usize {
          match self {
              PixelFormat::Gray8 { .. } => 1,
@@ -562,7 +483,7 @@ index 821c710..e0b1128 100644
          }
      }
  }
-@@ -258,6 +530,12 @@ fn convert(src: &[u8], dst: &mut [u8], format: PixelFormat) {
+@@ -258,6 +451,12 @@ fn convert(src: &[u8], dst: &mut [u8], format: PixelFormat) {
              }
          }
          PixelFormat::Bgrx { gray: false } => dst.copy_from_slice(src.as_flattened()),
@@ -575,7 +496,7 @@ index 821c710..e0b1128 100644
      }
  }
  
-@@ -282,7 +560,13 @@ fn update(
+@@ -282,7 +481,13 @@ fn update(
          prev.resize(w * 4 * h, 0);
          shown.resize(w * bytes * h, 0);
      }
@@ -590,14 +511,13 @@ index 821c710..e0b1128 100644
      let (mut x0, mut y0, mut x1, mut y1) = (w, None, 0, 0);
      for y in wy0..wy1 {
          let src = &data[y * stride..y * stride + w * 4];
-@@ -401,12 +685,93 @@ fn put(
+@@ -401,12 +606,63 @@ fn put(
  
  #[cfg(test)]
  mod tests {
 -    use super::{Input, PixelFormat, convert, page_turn, pointer_input, update};
 +    use super::{
-+        Dragged, Input, KEPT_TAP_AFTER, Kept, PixelFormat, RESEND_AFTER, convert, page_turn,
-+        pointer_input, update,
++        Input, KEPT_TAP_AFTER, Kept, PixelFormat, convert, page_turn, pointer_input, update,
 +    };
 +    use std::time::Instant;
      use x11rb::protocol::Event;
@@ -651,35 +571,6 @@ index 821c710..e0b1128 100644
 +            Some((2, 1, 4, 3)),
 +            "what is on it still shows"
 +        );
-+    }
-+
-+    // A selection dragged over a few lines kept two words white on a Paper Pro (the update of each
-+    // was sent, and the next ones drew around it).
-+    #[test]
-+    fn what_a_drag_drew_is_sent_once_more_and_a_tap_or_swipe_is_not() {
-+        let at = |down| Input::Pointer {
-+            x: 5.0,
-+            y: 5.0,
-+            down,
-+        };
-+        let now = Instant::now();
-+        let later = now + RESEND_AFTER;
-+        let mut d = Dragged::default();
-+        d.input(&at(true));
-+        d.sent((10, 10, 20, 20), now);
-+        d.input(&at(false));
-+        d.sent((0, 0, 99, 99), now);
-+        assert_eq!(d.due(), None, "a swipe that turned the page");
-+        d.input(&at(true));
-+        d.sent((10, 10, 20, 20), now);
-+        d.sent((20, 10, 40, 20), now);
-+        assert_eq!(d.take(later), None, "the finger is still down");
-+        d.input(&at(false));
-+        // drawn after the finger went up: the bar with what to do
-+        d.sent((10, 30, 30, 50), now);
-+        assert_eq!(d.take(now), None);
-+        assert_eq!(d.take(later), Some((10, 10, 40, 50)));
-+        assert_eq!((d.take(later), d.due()), (None, None));
 +    }
 +
      // The Kindle's touch driver adds a wheel press to a quick swipe while the finger is down (the
@@ -1445,7 +1336,7 @@ index 0000000..6b3bfbc
 +    }
 +}
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
-index b74d074..4861c8a 100644
+index b74d074..1133555 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 @@ -223,6 +223,11 @@ struct OpState {
@@ -1494,18 +1385,16 @@ index b74d074..4861c8a 100644
              }),
              init_scripts: init.init_scripts,
              page_load: init.page_load,
-@@ -575,6 +587,10 @@ impl BlitzWebview {
+@@ -575,6 +587,8 @@ impl BlitzWebview {
                  .filter(|&t| t > now),
              self.next_anim,
              self.probe.as_ref().map(|p| p.0),
 +            #[cfg(feature = "window")]
 +            self.display.as_ref().and_then(|d| d.kept_until()),
-+            #[cfg(feature = "window")]
-+            self.display.as_ref().and_then(|d| d.resend_at()),
          ]
          .into_iter()
          .flatten()
-@@ -583,20 +599,13 @@ impl BlitzWebview {
+@@ -583,20 +597,13 @@ impl BlitzWebview {
  
      /// One loop turn: resources, due timers, a due tap, then a paint if anything changed.
      pub fn tick(&mut self) {
@@ -1530,7 +1419,7 @@ index b74d074..4861c8a 100644
          let t_net = t_ms();
          if std::mem::take(&mut self.input) {
              if self
-@@ -615,7 +624,7 @@ impl BlitzWebview {
+@@ -615,7 +622,7 @@ impl BlitzWebview {
                  && self.visible.load(std::sync::atomic::Ordering::Relaxed)
              {
                  let now = Instant::now();
@@ -1539,20 +1428,16 @@ index b74d074..4861c8a 100644
                  if should_paint(Some(now), next_timer, true, now) {
                      self.paint();
                  }
-@@ -811,6 +820,12 @@ impl BlitzWebview {
+@@ -811,6 +818,8 @@ impl BlitzWebview {
          if paint {
              self.paint();
          }
 +        #[cfg(feature = "window")]
 +        self.done_with_kept(paint);
-+        #[cfg(feature = "window")]
-+        if let Some(d) = &self.display {
-+            d.resend();
-+        }
          // BLITZ_TAURI_TRACE_LOOP=1: turns over 5 ms, split into resources, timers and their jobs
          // (poll), input and a paint (whose own line follows); `forced_ms` is the part of the turn
          // spent on style and layout that JS read, `forced_n` the reads that did work.
-@@ -828,6 +843,33 @@ impl BlitzWebview {
+@@ -828,6 +837,33 @@ impl BlitzWebview {
          }
      }
  
@@ -1586,7 +1471,7 @@ index b74d074..4861c8a 100644
      /// Pointer input from the display window at device pixels `x`, `y`. Repaints only if the page
      /// asks for it (a click that changes nothing paints nothing).
      #[cfg_attr(not(feature = "window"), allow(dead_code))]
-@@ -869,8 +911,42 @@ impl BlitzWebview {
+@@ -869,8 +905,42 @@ impl BlitzWebview {
          }
      }
  
@@ -1630,7 +1515,7 @@ index b74d074..4861c8a 100644
          let t = Instant::now();
          doc.inner_mut().resolve(blitz_qjs_script::animation_time());
          let damaged = doc.inner_mut().take_damage();
-@@ -887,7 +963,7 @@ impl BlitzWebview {
+@@ -887,7 +957,7 @@ impl BlitzWebview {
                      );
                  }
                  self.after_frame();
@@ -1639,7 +1524,7 @@ index b74d074..4861c8a 100644
              }
              cause(&mut self.causes, 's');
          }
-@@ -895,15 +971,27 @@ impl BlitzWebview {
+@@ -895,15 +965,27 @@ impl BlitzWebview {
          // ResizeObserver callbacks see the new layout, as in a browser between layout and paint.
          // If they changed the page, it is about to change again: paint once that settles (they
          // only fire on size changes, so this ends). If not, this layout is the frame's.
@@ -1670,7 +1555,7 @@ index b74d074..4861c8a 100644
          let layout_ms = t.elapsed().as_secs_f64() * 1000.0;
          // The frame's drawing commands. When they draw what the last frame's did, the page looks
          // as it did (a section preloaded out of sight, a style written where it doesn't show, the
-@@ -934,7 +1022,7 @@ impl BlitzWebview {
+@@ -934,7 +1016,7 @@ impl BlitzWebview {
              self.dirty = false;
              self.dirty_since = None;
              self.after_frame();
@@ -1679,7 +1564,7 @@ index b74d074..4861c8a 100644
          }
          // Over the last frame, only where the commands changed (a spinner's turn: a box ~120 px
          // square of a Kindle's 1072×1448 screen, whose whole raster takes ~85 ms there).
-@@ -944,7 +1032,7 @@ impl BlitzWebview {
+@@ -944,7 +1026,7 @@ impl BlitzWebview {
                  let box_ =
                      crate::frame::changed(last, &commands, &mut |g| self.caches.glyph_box(g));
                  // and the pixels antialiasing touches around it
@@ -1688,7 +1573,7 @@ index b74d074..4861c8a 100644
                  (s, r)
              }
              _ => (
-@@ -984,7 +1072,7 @@ impl BlitzWebview {
+@@ -984,7 +1066,7 @@ impl BlitzWebview {
          #[allow(unused_mut)]
          let mut sent = String::from("null");
          #[cfg(feature = "window")]
@@ -1697,7 +1582,7 @@ index b74d074..4861c8a 100644
              let stride = surface.stride() as usize;
              let mut rect = None;
              if surface
-@@ -1056,6 +1144,7 @@ impl BlitzWebview {
+@@ -1056,6 +1138,7 @@ impl BlitzWebview {
          self.dirty_since = None;
          self.last_paint = Some(Instant::now());
          self.after_frame();
@@ -1705,7 +1590,7 @@ index b74d074..4861c8a 100644
      }
  
      /// After a frame, painted or the same as the last: keep painting only while something
-@@ -1073,6 +1162,18 @@ impl BlitzWebview {
+@@ -1073,6 +1156,18 @@ impl BlitzWebview {
      }
  }
  
@@ -1724,7 +1609,7 @@ index b74d074..4861c8a 100644
  /// Adds `c` to the causes of the coming frame (see `BlitzWebview::causes`).
  fn cause(causes: &mut String, c: char) {
      if !causes.contains(c) {
-@@ -1117,6 +1218,9 @@ enum Touch {
+@@ -1117,6 +1212,9 @@ enum Touch {
      Up,
  }
  
@@ -1734,7 +1619,7 @@ index b74d074..4861c8a 100644
  /// How long a scripted `hold:` keeps its finger down: past Chromium's long-press time (500 ms).
  const HOLD_MS: u64 = 700;
  
-@@ -1374,6 +1478,23 @@ fn install_ops<'js>(ctx: &Ctx<'js>, st: Rc<OpState>, page: &Url) {
+@@ -1374,6 +1472,23 @@ fn install_ops<'js>(ctx: &Ctx<'js>, st: Rc<OpState>, page: &Url) {
          }
      });
  
@@ -1758,7 +1643,7 @@ index b74d074..4861c8a 100644
      let s = st;
      op!("fetch", move |id: u32,
                         url: String,
-@@ -1460,6 +1581,10 @@ mod tests {
+@@ -1460,6 +1575,10 @@ mod tests {
              tx,
              url: Arc::new(Mutex::new(url.to_string())),
              data_dir: data_dir.map(Into::into),
@@ -1769,7 +1654,7 @@ index b74d074..4861c8a 100644
          });
          // At the app's URL, as a page is (fetch resolves against it).
          let config = DocumentConfig {
-@@ -1947,6 +2072,23 @@ mod tests {
+@@ -1947,6 +2066,23 @@ mod tests {
          assert_eq!(painted, [Some("start".into()), Some("shown".into())]);
      }
  
@@ -2473,6 +2358,56 @@ index 0000000..334960f
 +        assert_eq!(flight_sign("", &dir), None);
 +    }
 +}
+diff --git a/apps/readest-lite/patches/blitz.diff b/apps/readest-lite/patches/blitz.diff
+index 04bffde..79cfa65 100644
+--- a/apps/readest-lite/patches/blitz.diff
++++ b/apps/readest-lite/patches/blitz.diff
+@@ -8746,7 +8746,7 @@ diff -ruN blitz/packages/blitz-paint/src/text.rs blitz/packages/blitz-paint/src/
+                                  deco: entry.decoration.clone().unwrap(),
+                                  min_x: f64::INFINITY,
+                                  max_x: f64::NEG_INFINITY,
+-@@ -749,21 +767,27 @@
++@@ -749,21 +767,48 @@
+  
+  /// Draw selection highlight rectangles for the given byte range in a layout.
+  /// Uses Parley's Selection type for accurate geometry calculation.
+@@ -8765,10 +8765,33 @@ diff -ruN blitz/packages/blitz-paint/src/text.rs blitz/packages/blitz-paint/src/
+      let focus = Cursor::from_byte_index(layout, selection_end, Affinity::Downstream);
+      let selection = Selection::new(anchor, focus);
+  
+-+    let mut boxes = BezPath::new();
+-     selection.geometry_with(layout, |rect, _line_idx| {
+-         let rect = kurbo::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
++-    selection.geometry_with(layout, |rect, _line_idx| {
++-        let rect = kurbo::Rect::new(rect.x0, rect.y0, rect.x1, rect.y1);
+ -        scene.fill(Fill::NonZero, transform, SELECTION_COLOR, None, &rect);
+++    let mut boxes = BezPath::new();
+++    let last = selection.focus().index().max(selection.anchor().index());
+++    selection.geometry_with(layout, |rect, line_idx| {
+++        // Parley gives a line that is selected whole, between the first and the last, the width it
+++        // had before it was justified: the selection stopped short of its end.
+++        let full = layout
+++            .get(line_idx)
+++            .filter(|l| {
+++                let r = l.text_range();
+++                r.start > selection_start && !r.contains(&last)
+++            })
+++            .map_or(0.0, |l| {
+++                l.runs()
+++                    .flat_map(|r| r.visual_clusters().map(|c| c.advance()).collect::<Vec<_>>())
+++                    .sum::<f32>()
+++                    + l.items()
+++                        .map(|i| match i {
+++                            PositionedLayoutItem::InlineBox(b) => b.width,
+++                            PositionedLayoutItem::GlyphRun(_) => 0.0,
+++                        })
+++                        .sum::<f32>()
+++            });
+++        let x1 = rect.x1.max(rect.x0 + f64::from(full));
+++        let rect = kurbo::Rect::new(rect.x0, rect.y0, x1, rect.y1);
+ +        scene.fill(Fill::NonZero, transform, color, None, &rect);
+ +        boxes.extend(kurbo::Shape::path_elements(&rect, 0.1));
+      });
 diff --git a/apps/readest-lite/src-tauri/capabilities/default.json b/apps/readest-lite/src-tauri/capabilities/default.json
 index 393f160..02b9876 100644
 --- a/apps/readest-lite/src-tauri/capabilities/default.json

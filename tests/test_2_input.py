@@ -46,14 +46,6 @@ class Selecting(unittest.TestCase):
         a = self.a; img = a.do(a.drag, *self.word, hold=1.2); a.shot('select-finger')
         self.assertGreater(self.black(img), self.black(self.one) + .3); self.assertIsNotNone(S.find(img, (0xac, 0xff, 0x85)))
 
-    def test_a_slow_drag_is_sent_once_more(self):
-        """The Paper Pro's screen dropped the update of a word now and then: it stayed white in the black."""
-        a = self.a; ys = S.lines(self.one); y = self.word[1]; i = ys.index(y); x0, x1 = self.word[0], self.word[2]
-        a.do(a.drag, x0, y, x1, ys[i + 3], hold=1.2, steps=25, pause=.08); a.shot('select-slowly'); u = a.updates
-        self.assertGreater(u[-1][0] - u[-2][0], .5); x, top, w, h = u[-1][1:]
-        self.assertLessEqual(x, S.W * .1); self.assertGreaterEqual(x + w, S.W * .9); self.assertLessEqual(top, y); self.assertGreaterEqual(top + h, ys[i + 3])
-        n = len(u); time.sleep(3); self.assertEqual(len(u), n, 'sent again and again')
-
     def test_pen_hold_and_drag_selects(self):
         a = self.a; img = a.do(a.drag, *self.word, hold=1.2, source=S.PEN); a.shot('select-pen')
         self.assertGreater(self.black(img), self.black(self.one) + .3)
@@ -67,6 +59,19 @@ class Selecting(unittest.TestCase):
             a.ev(S.PEN + 1, x1, y1, 0); a.ev(S.TOUCH + 1, px + 10, py, 7)
         palm = a.do(both); a.do(a.tap, *S.at(1400, 2000))   # closes the selection
         self.assertEqual(S.changed(palm, a.do(a.drag, *self.word, hold=1.2, source=S.PEN)), 0)
+
+class Justified(unittest.TestCase):
+    def test_a_selection_reaches_the_end_of_every_line(self):
+        """Lines selected whole were as dark as they are wide before they are stretched: 0.1.6 left the end of them white."""
+        a = S.AppLoad(F.moby('justified', isColorEink=True, fullJustification=True), [F.MOBY]); self.addCleanup(a.close); a.settle(need=3, quiet=4)
+        one = a.shot(); x0, y, x1, _ = S.line(one, 700); ys = [n for n in S.lines(one) if n >= y]; rows = ys[:1]
+        for n in ys[1:]:
+            if n - rows[-1] > 30 * S.MODEL.scale: rows.append(n)
+        img = a.do(a.drag, x0, y, x0 + (x1 - x0) * .5, rows[5], hold=1.2, steps=25, pause=.08); a.shot('select-justified')
+        ink = lambda p: p.min(axis=2) < 140; dark = lambda p: p.max(axis=2) < 60; k = int(8 * S.MODEL.scale); ends = []
+        for n in rows[1:5]:
+            end = ink(one[n - k:n + k]).any(axis=0).nonzero()[0].max(); black = (dark(img[n - k:n + k]).mean(axis=0) > .9).nonzero()[0].max(); ends.append(int(end - black))
+        self.assertLessEqual(max(ends), 2, 'white at the end of a line'); self.note = f'white at the ends: {ends}'
 
 class Faults(unittest.TestCase):
     """What AppLoad 0.6.0 gets wrong or leaves out."""

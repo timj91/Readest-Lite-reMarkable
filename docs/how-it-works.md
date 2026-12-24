@@ -18,7 +18,7 @@ The app is one self-contained program. It installs no libraries and changes no s
 
 ## What the port adds
 
-**AppLoad window** (`qtfb.rs`). The app connects to AppLoad's `qtfb` socket and draws into shared memory. It reports the exact area that changed, which keeps e-ink refreshes small. An open page at rest refreshes nothing. After a drag, such as a selection, it reports the whole area once more, because the screen seems to skip one of many quick updates now and then.
+**AppLoad window** (`qtfb.rs`). The app connects to AppLoad's `qtfb` socket and draws into shared memory. It reports the exact area that changed, which keeps e-ink refreshes small. An open page at rest refreshes nothing.
 
 **Touch, pen, and buttons.** Touches are ignored while the pen is in use. Taps in the strip where AppLoad's bar is pulled down don't turn the page.
 

@@ -1,5 +1,16 @@
 # Changes
 
+## 0.1.7
+
+Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0.
+
+- In justified text, a selection covers every line to its end. The end of some lines stayed white ([#4](https://github.com/timj91/Readest-Lite-reMarkable/issues/4)).
+- Settings: the rows and sections stand closer together, so more fits on a page. The space inside each box is the same on all sides.
+- Settings on the Move: notes that were cut off after one line go on in a second line.
+- In a book's lists of annotations and bookmarks, the text has the size set in Settings > Font > Default Font Size, and a line spacing of 1. It had a fixed size.
+- The selected area is no longer sent to the screen a second time, which 0.1.5 added.
+- Tested in an emulator, for the Paper Pro and the Move. A test build of the same app was tried on both devices. The build for the reMarkable 1 and 2 wasn't tested; 0.1.3 was the last version tested for them, in an emulator.
+
 ## 0.1.6
 
 Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0.

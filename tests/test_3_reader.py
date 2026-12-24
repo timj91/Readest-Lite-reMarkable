@@ -43,6 +43,17 @@ class Highlights(unittest.TestCase):
         for p in at: self.assertGreater(len(p), S.area(600)); self.assertLess(S.np.ptp(p[:, 0]), 50 * S.MODEL.scale / 2)
         self.assertLess(at[0][:, 0].max(), at[1][:, 0].min()); self.assertLess(at[1][:, 0].max(), at[2][:, 0].min())
 
+    def test_the_list_has_the_size_of_the_book_and_close_lines(self):
+        """Default Font Size, and line spacing 1; measured in the page."""
+        with open('/tmp/list.js', 'w') as f: f.write("""setInterval(() => { const e = document.querySelector('.sidebar-content .booknote-text'); if (!e || globalThis.told) return; globalThis.told = 1;
+            console.log('LIST ' + [e, e.parentElement].map((x) => getComputedStyle(x)).map((c) => c.fontSize + ' ' + c.lineHeight).join(' ')); }, 300);""")
+        for size in (12, 20):
+            d = F.moby(f'list-{size}', isColorEink=True, defaultFontSize=size)
+            with S.AppLoad(d, [F.MOBY], env={'BLITZ_TAURI_INIT': '/tmp/list.js'}) as a:
+                a.settle(need=3, quiet=4); highlight(a, 830, 'green')
+                a.do(a.tap, *S.at(810, 30)); a.do(a.tap, *CONTENTS); a.do(a.tap, *S.place((242, 2109), (478, 1624), (242, 2109))); a.shot(f'list-{size}')
+                self.assertIn('LIST ' + ' '.join([f'{size}px'] * 4), a.log())
+
     def test_a_green_picked_elsewhere_shows_in_the_same_one(self):
         """A dark green is hard to read on the tablet's screen; what is kept stays as it was picked."""
         d = F.moby('greens', isColorEink=True)

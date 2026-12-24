@@ -194,7 +194,7 @@ index b09ff58..a8bc99f 100644
                return (
                  <button
 diff --git a/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx b/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx
-index 9b8c65f..28b7de8 100644
+index 9b8c65f..153576a 100644
 --- a/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx
 +++ b/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx
 @@ -5,11 +5,12 @@ import { PiBookmarkSimple, PiHighlighter, PiNotePencil, PiScribbleLoop } from 'r
@@ -246,7 +246,7 @@ index 9b8c65f..28b7de8 100644
    const isBookmark = item.type === 'bookmark';
    const saveBooknoteNoteText = useSaveBooknoteNoteText(bookKey);
    const saveBookmarkText = (draftText: string) => {
-@@ -296,11 +307,23 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+@@ -296,17 +307,31 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
              onClick={(e) => e.stopPropagation()}
              onChange={() => onToggleSelection(item.id)}
            />
@@ -271,7 +271,16 @@ index 9b8c65f..28b7de8 100644
            >
              <kind.Icon size={kindIconSize} aria-hidden='true' />
            </span>
-@@ -344,12 +367,12 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+         )}
+         <div
+-          className={clsx('min-h-4 min-w-0 flex-1 p-0 transition-all duration-300 ease-in-out')}
++          className={clsx(
++            'booknote-body min-h-4 min-w-0 flex-1 p-0 transition-all duration-300 ease-in-out',
++          )}
+           style={
+             {
+               '--top-override': '0.7rem',
+@@ -344,12 +369,12 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
                    {
                      ...(item.style === 'highlight'
                        ? {
@@ -332,6 +341,41 @@ index 9b8110a..beed782 100644
                    />
                  </button>
                );
+diff --git a/apps/readest-app/src/app/reader/components/sidebar/Content.tsx b/apps/readest-app/src/app/reader/components/sidebar/Content.tsx
+index 5c08560..20cbad0 100644
+--- a/apps/readest-app/src/app/reader/components/sidebar/Content.tsx
++++ b/apps/readest-app/src/app/reader/components/sidebar/Content.tsx
+@@ -7,6 +7,7 @@ import { useReaderStore } from '@/store/readerStore';
+ import { useSidebarStore } from '@/store/sidebarStore';
+ import { useBookDataStore, useBookConfig } from '@/store/bookDataStore';
+ import { useSettingsStore } from '@/store/settingsStore';
++import { getBaseFontSize } from '@/utils/style';
+ import { OverlayScrollbarsComponent } from 'overlayscrollbars-react';
+ import 'overlayscrollbars/overlayscrollbars.css';
+ 
+@@ -21,7 +22,8 @@ const SidebarContent: React.FC<{
+   bookDoc: BookDoc;
+   sideBarBookKey: string;
+ }> = ({ bookDoc, sideBarBookKey }) => {
+-  const { setHoveredBookKey } = useReaderStore();
++  const { setHoveredBookKey, getViewSettings } = useReaderStore();
++  const viewSettings = getViewSettings?.(sideBarBookKey);
+   const { setSideBarVisible, setSearchBarVisible } = useSidebarStore();
+   const getConfig = useBookDataStore((s) => s.getConfig);
+   const setConfig = useBookDataStore((s) => s.setConfig);
+@@ -92,6 +94,12 @@ const SidebarContent: React.FC<{
+           'sidebar-content flex h-full min-h-0 grow flex-col shadow-inner',
+           'font-sans text-base font-normal sm:text-sm',
+         )}
++        // On e-ink globals.css sets the annotations and bookmarks in the book's own size.
++        style={
++          viewSettings
++            ? ({ '--book-font-size': `${getBaseFontSize(viewSettings)}px` } as React.CSSProperties)
++            : undefined
++        }
+       >
+         {targetTab === 'history' ? (
+           <ChatHistoryView bookKey={sideBarBookKey} />
 diff --git a/apps/readest-app/src/app/reader/utils/annotatorUtil.ts b/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
 index 7e3fceb..2d9cbc6 100644
 --- a/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
@@ -427,7 +471,7 @@ index 4a295e8..0694dba 100644
                messageClass,
              )}
 diff --git a/apps/readest-app/src/components/settings/SettingsDialog.tsx b/apps/readest-app/src/components/settings/SettingsDialog.tsx
-index dd053d9..5ace111 100644
+index dd053d9..12f862f 100644
 --- a/apps/readest-app/src/components/settings/SettingsDialog.tsx
 +++ b/apps/readest-app/src/components/settings/SettingsDialog.tsx
 @@ -497,6 +497,8 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
@@ -439,6 +483,14 @@ index dd053d9..5ace111 100644
          appService?.isMobile && 'sm:max-w-[90%] sm:w-3/4',
        )}
        snapHeight={appService?.isMobile ? 0.7 : undefined}
+@@ -582,6 +584,7 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
+           ref={panelRef}
+           role='group'
+           aria-label={`${_(currentPanel?.label || '')} - ${_('Settings')}`}
++          className='settings-panel'
+         >
+           {activePanel === 'Font' && (
+             <FontPanel
 diff --git a/apps/readest-app/src/hooks/useTheme.ts b/apps/readest-app/src/hooks/useTheme.ts
 index e2a5532..2b925b1 100644
 --- a/apps/readest-app/src/hooks/useTheme.ts
@@ -497,6 +549,130 @@ index 25cfb22..ab76405 100644
  export const READING_RULER_COLORS: Record<ReadingRulerColor, string> = {
    transparent: '#00000000',
    yellow: '#facc15',
+diff --git a/apps/readest-app/src/styles/globals.css b/apps/readest-app/src/styles/globals.css
+index 6750f1d..1b9b47e 100644
+--- a/apps/readest-app/src/styles/globals.css
++++ b/apps/readest-app/src/styles/globals.css
+@@ -1301,6 +1301,25 @@
+     background-color: var(--color-base-100) !important;
+   }
+ 
++  /* The lists of annotations and bookmarks beside a book: the book's own font size (Settings > Font >
++     Default Font Size) and no space between the lines. Readest's sizes there are made for a phone.
++     In this layer, since its !important sizes win over any outside it. */
++  [data-eink='true'] .sidebar-content .booknote-item {
++    --size: var(--book-font-size, 1rem);
++    :is(.booknote-text, .line-clamp-3, .prose, .prose *) {
++      font-size: var(--size) !important;
++      line-height: 1 !important;
++    }
++    /* Room for the tail of a "g" on the last line, which would be cut off. */
++    .line-clamp-3 {
++      padding-bottom: 0.07em;
++    }
++    /* The first line stands level with the dot. */
++    .booknote-body {
++      padding-top: max(0px, calc((1.25rem - var(--size)) / 2));
++    }
++  }
++
+   [data-eink='true'] .bookitem-main,
+   [data-eink='true'] .groupitem-main {
+     border: 1px solid var(--color-base-content) !important;
+@@ -1977,3 +1996,93 @@
+     block-size: auto;
+   }
+ }
++
++/* Settings on e-ink: more of a page at a time beats air between its rows, since scrolling is slow
++   there. A row is 40px instead of 56px, still taller than the controls in it, and the sections
++   stand closer. Unlayered, so these win over the utility classes the panels use. */
++[data-eink='true'] .settings-panel {
++  .min-h-14,
++  .h-14:not(.w-14) {
++    height: auto;
++    min-height: 2.5rem;
++    padding-block: 0.25rem;
++  }
++  .divide-y :is(input, select).settings-content {
++    height: 2rem;
++  }
++  .py-4,
++  .py-3\.5 {
++    padding-block: 0.375rem;
++  }
++  .py-3 {
++    padding-block: 0.5rem;
++  }
++  .my-4 {
++    margin-block: 0.5rem;
++  }
++  :is(.space-y-5, .space-y-6) > :not(:last-child) {
++    margin-block-end: 0.875rem;
++  }
++  :is(.mt-4, .mt-5, .mt-6):not(.dropdown-content) {
++    margin-top: 0.75rem;
++  }
++  :is(.mb-4, .mb-6) {
++    margin-bottom: 0.5rem;
++  }
++  h3.mb-2 {
++    margin-bottom: 0.25rem;
++  }
++  /* A box keeps as much space above its first row and below its last as at its sides, 16px, seen
++     from what is drawn there: a round button fills its row more than a switch or a word does. */
++  .divide-y {
++    padding-block: 2px 4px;
++    &:has(> :first-child :where(.h-9.w-9)) {
++      padding-top: 5px;
++    }
++    &:has(> :last-child :where(.h-9.w-9)) {
++      padding-bottom: 5px;
++    }
++    &:has(> :where(button.py-4:not(.min-h-14)):first-child) {
++      padding-top: 5px;
++    }
++    &:has(> :where(button.py-4:not(.min-h-14)):last-child) {
++      padding-bottom: 8px;
++    }
++    &:has(> :where(.grid):first-child) {
++      padding-top: 10px;
++    }
++    &:has(> :first-child :where(.eink-bordered)) {
++      padding-top: 11px;
++    }
++    &:has(> :last-child :where(.eink-bordered)) {
++      padding-bottom: 11px;
++    }
++    &:has(> :first-child :where(.btn-circle.eink-bordered)) {
++      padding-top: 12px;
++    }
++    &:has(> :last-child :where(.btn-circle.eink-bordered)) {
++      padding-bottom: 12px;
++    }
++    &:has(> :first-child :where(.min-h-14 .toggle)) {
++      padding-top: 8px;
++    }
++    &:has(> :last-child :where(.min-h-14 .toggle)) {
++      padding-bottom: 8px;
++    }
++    &:has(> :last-child :where(.leading-snug)) {
++      padding-bottom: 11px;
++    }
++    &:has(textarea) {
++      padding-block: 0;
++    }
++  }
++  /* A label or note too long for a narrow screen goes on in a second line: it was cut off there,
++     without a mark. */
++  :is(.divide-y, .grid) :is(.line-clamp-1, .line-clamp-2, .truncate):not(select, .break-all) {
++    display: block;
++    overflow: visible;
++    white-space: normal;
++    overflow-wrap: break-word;
++    -webkit-line-clamp: none;
++  }
++}
 diff --git a/apps/readest-app/src/utils/style.ts b/apps/readest-app/src/utils/style.ts
 index fa75769..97fab59 100644
 --- a/apps/readest-app/src/utils/style.ts
