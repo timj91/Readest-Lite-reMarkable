@@ -18,7 +18,7 @@
 - The tablet's Wi-Fi switch may show the wrong state while the app has Wi-Fi on.
 - A quick flick can be ignored while the app is busy. The next one works.
 - On the Move, two long page titles in Settings, such as "Behavior > Customize Toolbar", are cut off.
-- On the Paper Pro's screen size, a large library sometimes goes back to its top after a flick. This was seen in an emulator only.
+- After a flick, a large library sometimes goes back to its top. This was seen on a Paper Pro. The cause is known: the movement after a flick turns around when the app takes longer than a third of a second to draw one picture. A fix is being tested.
 - After a selection is closed, one or two rows of pixels at the top of an "f" can be missing until the next page turn.
 - If the tablet's storage is full, changes made since the last successful save are lost when the app closes, without a message. Earlier data is kept.
 - If the battery runs out during a sync, Wi-Fi may stay on.

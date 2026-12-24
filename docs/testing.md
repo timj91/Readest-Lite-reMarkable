@@ -28,8 +28,8 @@ Some tests failed at first and passed when run again:
 - **0.1.4, Move:** highlights that go both ways between two devices failed once, at the step that picks a color, while other work loaded the computer. It then passed 10 times out of 10.
 - **0.1.5, both tablets:** six tests stopped at once because of the computer: it lacked a program that the tests of the install and library scripts need, and the suite was in a folder that one Wi-Fi test covers up. With both corrected, they passed.
 - **0.1.5, Move:** a new test took the look of the pressed close button for the first picture after closing a book. Another new test sometimes started before the library had scrolled. The tests were corrected, and the app wasn't changed.
-- **0.1.6, Paper Pro:** two tests with a library of 461 books failed, and failed again when they were repeated: the library scrolled and then went back to its top. Repeated one at a time, they passed in most runs. Versions 0.1.4 and 0.1.5 do the same. The cause is not known yet, and it has not been checked on a device.
-- **0.1.7, Paper Pro:** the same two tests failed in the full run, in the same way, and passed when they were run again. The cause is still not known.
+- **0.1.6, Paper Pro:** two tests with a library of 461 books failed, and failed again when they were repeated: the library scrolled and then went back to its top. Repeated one at a time, they passed in most runs. Versions 0.1.4 and 0.1.5 do the same. It also happens on a Paper Pro.
+- **0.1.7, Paper Pro:** the same two tests failed in the full run, in the same way, and passed when they were run again. The cause was found after the release: the movement after a flick turns around when the app takes longer than a third of a second to draw one picture.
 
 The results mark a test "second run" when its latest result came from a second run.
 
