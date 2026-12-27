@@ -3,7 +3,7 @@ import glob, os, shutil, subprocess, time, unittest
 import standin as S, fixtures as F
 
 X = S.place((1564, 44), (890, 58), (1348, 44))   # the close button, of the reader and of the library
-def cover(n): return S.place(lambda: (150 + 265 * (n % 6), 260 + 445 * (n // 6)), lambda: (170 + 305 * (n % 3), 330 + 525 * (n // 3)), lambda: (150 + 265 * (n % 5), 260 + 445 * (n // 5)))()
+def cover(n): return S.place(lambda: (150 + 265 * (n % 6), 260 + 445 * (n // 6)), lambda: (110 + 229 * (n % 4), 300 + 497 * (n // 4)), lambda: (150 + 265 * (n % 5), 260 + 445 * (n // 5)))()
 
 class Closing(unittest.TestCase):
     def opened(self, a, n):
@@ -50,7 +50,7 @@ class Closing(unittest.TestCase):
     def test_a_scrolled_shelf(self):
         with S.AppLoad(F.fresh('461', 'closing-far')) as a:
             a.settle(need=2, quiet=5, timeout=60); first = a.shot(); a.do(a.drag, S.W // 2, S.H * .8, S.W // 2, S.H * .5, steps=20, pause=.05); t = time.time()
-            while time.time() - t < 60 and (S.changed(a.shot(), first) < .1 or S.cover(a.shot()) is None or time.time() - a.updates[-1][0] < 4): time.sleep(.5)   # until it has scrolled and the covers there are made
+            while time.time() - t < 60 and (S.changed(a.shot(), first) < .1 or S.cover(a.shot()) is None or time.time() - a.updates[-1][0] < 8): time.sleep(.5)   # until it has scrolled, all the way, and the covers there are made
             shelf = a.shot('closing-far'); at = S.cover(shelf)
             a.mark = len(a.updates); a.tap(*at); a.settle(need=1, quiet=4, timeout=40); a.do(a.tap, S.W // 2, S.H // 2)
             n = self.closed(a); early = []

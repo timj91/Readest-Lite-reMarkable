@@ -12,9 +12,9 @@ The suite runs the released program on a Linux computer, in an emulator of the t
 
 Each test operates the app through its interface, then checks the picture on the screen, the saved files, and what reached the server.
 
-There are 119 tests. **[Results for each test](test-results.md)**
+There are 152 tests. **[Results for each test](test-results.md)**
 
-The last full run for the Paper Pro and the Move was on version 0.1.7, before the release. For the Move, all 119 passed. For the Paper Pro, 117 passed and 2 failed, and those 2 passed when they were run again (see 0.1.7 below). For the reMarkable 1 and 2, the last full run was on version 0.1.3. The 0.1.7 build for those two wasn't tested.
+The last full run for the Paper Pro and the Move was on version 0.1.8, before the release. All 152 tests passed for both. For the reMarkable 1 and 2, the last full run was on version 0.1.3. The 0.1.8 build for those two wasn't tested.
 
 Version 0.1.5 passed 115 tests in the emulator, and then stopped on a Paper Pro when a book was opened. No test changed anything out of sight, past an edge of the screen. The new test does, and 0.1.4 and 0.1.5 fail it.
 
@@ -30,6 +30,7 @@ Some tests failed at first and passed when run again:
 - **0.1.5, Move:** a new test took the look of the pressed close button for the first picture after closing a book. Another new test sometimes started before the library had scrolled. The tests were corrected, and the app wasn't changed.
 - **0.1.6, Paper Pro:** two tests with a library of 461 books failed, and failed again when they were repeated: the library scrolled and then went back to its top. Repeated one at a time, they passed in most runs. Versions 0.1.4 and 0.1.5 do the same. It also happens on a Paper Pro.
 - **0.1.7, Paper Pro:** the same two tests failed in the full run, in the same way, and passed when they were run again. The cause was found after the release: the movement after a flick turns around when the app takes longer than a third of a second to draw one picture.
+- **0.1.8, Move:** in a full run on an earlier test build, two tests of selecting failed. After a selection was closed, the top row of pixels of tall letters stayed white until the next page turn. Earlier versions did this to the letter "f" only. The app was corrected before the last full run.
 
 The results mark a test "second run" when its latest result came from a second run.
 
@@ -73,9 +74,11 @@ Checked by hand on a reMarkable Paper Pro Move with OS 3.29:
 
 A test build of 0.1.7, the same app under another version number, was tried on both devices. Selections in justified text reach the end of every line. The new sizes in Settings and in the lists of annotations look as intended.
 
+An earlier test build of 0.1.8 was checked on a Move: highlights across pages, closing without covers left on the screen, the library in pages, the contents list, the font and drop-down lists, Roboto and Open Sans, the hidden audio controls, and the progress bar. The parts that were added or changed after that build were tested in the emulator only: Compact, Libron, Sourcerer, the closer covers, a second tap that closes a font list, the centered text, the final shade of the progress bar, the color picker, and the error page. 0.1.8 hasn't been confirmed on a Paper Pro yet.
+
 On a reMarkable Paper Pro with OS 3.29, 0.1.3 was installed with `install.sh` and used. It works. The checks above were not repeated one by one.
 
-Use on the devices found seven problems that the suite had missed. All are fixed. Each now has a test, except the highlight colors, which were chosen on the device:
+Up to 0.1.7, use on the devices found seven problems that the suite had missed. All are fixed. Each now has a test, except the highlight colors, which were chosen on the device:
 
 - The flight mode message was cut off.
 - The end of some lines in a selection stayed white.

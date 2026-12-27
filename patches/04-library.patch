@@ -1,3 +1,245 @@
+diff --git a/apps/readest-app/public/locales/en/translation.json b/apps/readest-app/public/locales/en/translation.json
+index de25dbb..56238b0 100644
+--- a/apps/readest-app/public/locales/en/translation.json
++++ b/apps/readest-app/public/locales/en/translation.json
+@@ -155,5 +155,17 @@
+   "Back {{count}} Seconds_one": "Back {{count}} Second",
+   "Back {{count}} Seconds_other": "Back {{count}} Seconds",
+   "Forward {{count}} Seconds_one": "Forward {{count}} Second",
+-  "Forward {{count}} Seconds_other": "Forward {{count}} Seconds"
++  "Forward {{count}} Seconds_other": "Forward {{count}} Seconds",
++  "{{count}} books_one": "{{count}} book",
++  "{{count}} books_other": "{{count}} books",
++  "{{range}} of {{count}} books_one": "{{range}} of {{count}} book",
++  "{{range}} of {{count}} books_other": "{{range}} of {{count}} books",
++  "{{count}} groups_one": "{{count}} group",
++  "{{count}} groups_other": "{{count}} groups",
++  "{{range}} of {{count}} groups_one": "{{range}} of {{count}} group",
++  "{{range}} of {{count}} groups_other": "{{range}} of {{count}} groups",
++  "{{count}} groups and books_one": "{{count}} group or book",
++  "{{count}} groups and books_other": "{{count}} groups and books",
++  "{{range}} of {{count}} groups and books_one": "{{range}} of {{count}} group or book",
++  "{{range}} of {{count}} groups and books_other": "{{range}} of {{count}} groups and books"
+ }
+diff --git a/apps/readest-app/src/__tests__/app/library/compact-cover.test.tsx b/apps/readest-app/src/__tests__/app/library/compact-cover.test.tsx
+new file mode 100644
+index 0000000..79ff711
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/app/library/compact-cover.test.tsx
+@@ -0,0 +1,23 @@
++import { afterEach, describe, expect, it } from 'vitest';
++import { cleanup, render, screen } from '@testing-library/react';
++import type { Book } from '@/types/book';
++import CompactCover from '@/app/library/components/CompactCover';
++
++afterEach(() => cleanup());
++
++const fill = (book: Partial<Book>) => {
++  render(<CompactCover book={book as Book}>cover</CompactCover>);
++  const bar = screen.getByRole('progressbar');
++  const width = (bar.firstElementChild as HTMLElement).style.width;
++  cleanup();
++  return width;
++};
++
++describe('CompactCover', () => {
++  it('shows how far a book has been read, in a bar that every book has', () => {
++    expect(fill({ progress: [35, 100] })).toBe('35%');
++    expect(fill({})).toBe('0%');
++    expect(fill({ progress: [35, 100], readingStatus: 'finished' })).toBe('100%');
++    expect(fill({ progress: [35, 100], readingStatus: 'unread' })).toBe('0%');
++  });
++});
+diff --git a/apps/readest-app/src/__tests__/app/library/compact-view-mode.test.ts b/apps/readest-app/src/__tests__/app/library/compact-view-mode.test.ts
+new file mode 100644
+index 0000000..6fca979
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/app/library/compact-view-mode.test.ts
+@@ -0,0 +1,23 @@
++import { describe, expect, it } from 'vitest';
++import {
++  createBookshelf,
++  DEFAULT_BOOKSHELF_ID,
++  resolveBookshelfLayout,
++} from '@/services/bookshelves/definitions';
++import { readBookshelves } from '@/services/bookshelves/state';
++import { DEFAULT_SYSTEM_SETTINGS } from '@/services/constants';
++import type { SystemSettings } from '@/types/settings';
++
++describe('Compact library view', () => {
++  it('lays its shelves out as a grid and keeps carousels', () => {
++    const shelf = { ...createBookshelf('A'), layout: 'grid' as const };
++    expect(resolveBookshelfLayout(shelf, 'compact')).toBe('grid');
++    expect(resolveBookshelfLayout(createBookshelf('A'), 'compact')).toBe('carousel');
++  });
++
++  it('keeps the synced Default shelf stored as grid, which every client knows', () => {
++    const settings = { ...DEFAULT_SYSTEM_SETTINGS, libraryViewMode: 'compact' } as SystemSettings;
++    const shelf = readBookshelves(settings).find((s) => s.id === DEFAULT_BOOKSHELF_ID)!;
++    expect(shelf.layout).toBe('grid');
++  });
++});
+diff --git a/apps/readest-app/src/__tests__/bookshelves/pages.test.ts b/apps/readest-app/src/__tests__/bookshelves/pages.test.ts
+new file mode 100644
+index 0000000..9671248
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/bookshelves/pages.test.ts
+@@ -0,0 +1,140 @@
++import { describe, expect, it } from 'vitest';
++import type { StreamRow } from '@/app/library/components/BookshelfStream';
++import {
++  dealPages,
++  fitRows,
++  pageAt,
++  pageColumns,
++  placeCovers,
++  positionOf,
++} from '@/app/library/utils/bookshelfPages';
++
++const row = (key: string, type: StreamRow['type'], count = 0, group = false) =>
++  ({
++    key,
++    type,
++    section: {},
++    items: Array.from({ length: count }, (_, i) =>
++      group ? { id: `${key}${i}`, books: [] } : { hash: `${key}${i}` },
++    ),
++  }) as unknown as StreamRow;
++const shelf = (books: number, columns = 3) =>
++  Array.from({ length: Math.ceil(books / columns) }, (_, i) =>
++    row(`r${i}`, 'items', Math.min(columns, books - i * columns)),
++  );
++const deal = (rows: StreamRow[], available: number, size = { height: 200, cover: 140 }) =>
++  dealPages(
++    rows,
++    available,
++    () => fitRows(size, available),
++    (r) => (r.type === 'carousel' ? 220 : 30),
++  );
++
++describe('rows on a page', () => {
++  it('shares a little spare room between the rows', () => {
++    expect(fitRows({ height: 200, cover: 140 }, 860)).toEqual({
++      perPage: 4,
++      height: 200,
++      pitch: 215,
++      coverScale: 1,
++    });
++  });
++  it('makes covers a little smaller for one more row, in proportion', () => {
++    const fit = fitRows({ height: 247, cover: 176 }, 680);
++    expect(fit.perPage).toBe(3);
++    expect(fit.pitch * 3).toBeCloseTo(680);
++    expect(fit.coverScale).toBeCloseTo((680 / 3 - 71) / 176);
++  });
++  it('keeps the covers when they would come out too small', () => {
++    expect(fitRows({ height: 247, cover: 176 }, 650)).toMatchObject({ perPage: 2, coverScale: 1 });
++  });
++  it('never cuts a cover taller than the page', () => {
++    const fit = fitRows({ height: 1200, cover: 1140 }, 700);
++    expect(fit.perPage).toBe(1);
++    expect(fit.height).toBeCloseTo(700);
++  });
++});
++
++describe('covers in a row', () => {
++  it('stand close together, with little space at the sides', () => {
++    const { width, gap, margin } = placeCovers(424, 4);
++    expect([width, gap, margin]).toEqual([94, 8, 12]);
++  });
++  it('share what smaller covers leave free', () => {
++    const { width, gap, margin } = placeCovers(424, 3, 0.9);
++    expect(margin).toBe(16);
++    expect(gap).toBeLessThan(30);
++    expect(3 * width + 2 * gap + 2 * margin).toBeGreaterThan(421);
++    const one = placeCovers(424, 1, 0.5);
++    expect(one.margin * 2 + one.width).toBeGreaterThan(422);
++  });
++  it('come in as many columns as fill the page', () => {
++    // The Move and the Paper Pro, upright, in a group and on their side.
++    expect([626, 596].map((height) => pageColumns(424, height, 3))).toEqual([4, 4]);
++    expect([975, 945].map((height) => pageColumns(810, height, 6))).toEqual([6, 6]);
++    expect(pageColumns(753, 320, 4)).toBe(4);
++    expect(pageColumns(1080, 710, 6)).toBe(8);
++  });
++});
++
++describe('pages of a shelf', () => {
++  it('holds every book once, in order, and says where each page is', () => {
++    const pages = deal(shelf(174), 650);
++    expect(pages).toHaveLength(20);
++    expect(positionOf(pages, 0)).toEqual({ from: 1, to: 9, total: 174, kind: 'books' });
++    expect(positionOf(pages, 1)).toEqual({ from: 10, to: 18, total: 174, kind: 'books' });
++    expect(positionOf(pages, 19)).toEqual({ from: 172, to: 174, total: 174, kind: 'books' });
++    expect(pages.flatMap((p) => p.rows)).toHaveLength(58);
++  });
++  it('keeps a heading with its books and starts no page with a line', () => {
++    const rows = [
++      row('h1', 'heading'),
++      row('c', 'carousel'),
++      row('d', 'divider'),
++      row('h2', 'heading'),
++      ...shelf(12),
++    ];
++    const pages = deal(rows, 460);
++    expect(pages[0]!.rows.map((r) => r.key)).toEqual(['h1', 'c']);
++    expect(pages[1]!.rows.map((r) => r.key)).toEqual(['h2', 'r0', 'r1']);
++    expect(positionOf(pages, 0)).toBeUndefined();
++    expect(positionOf(pages, 1)).toMatchObject({ from: 1, to: 6, total: 12 });
++  });
++  it('tells groups from books', () => {
++    expect(positionOf(deal([row('g', 'items', 3, true)], 650), 0)!.kind).toBe('groups');
++    const mixed = deal([row('g', 'items', 3, true), ...shelf(3)], 650);
++    expect(positionOf(mixed, 0)).toEqual({ from: 1, to: 6, total: 6, kind: 'both' });
++  });
++  it('finds its page again when the rows change', () => {
++    const wide = deal(shelf(174, 6), 860);
++    const narrow = deal(shelf(174, 3), 650);
++    const place = narrow[7]!.start;
++    expect(place).toBe(63);
++    const found = pageAt(wide, place);
++    expect(wide[found]!.start).toBeLessThanOrEqual(place);
++    expect(positionOf(wide, found)!.to).toBeGreaterThan(place);
++    expect(pageAt(narrow, 5000)).toBe(narrow.length - 1);
++  });
++  it('makes room for the names of groups between the rows, then in the covers', () => {
++    const size = { height: 150, cover: 130, groupName: 24 };
++    const compact = (rows: StreamRow[]) =>
++      dealPages(
++        rows,
++        640,
++        () => fitRows(size, 640),
++        () => 30,
++        () => size,
++      );
++    const groups = (count: number) =>
++      Array.from({ length: count }, (_, i) => row(`g${i}`, 'items', 4, true));
++    const [books] = compact(shelf(16, 4));
++    expect([books!.rows.length, books!.space, books!.given]).toEqual([4, 10, undefined]);
++    const [mixed] = compact([...groups(1), ...shelf(12, 4)]);
++    expect([mixed!.rows.length, mixed!.space, mixed!.given]).toEqual([4, 4, undefined]);
++    const [full] = compact(groups(4));
++    expect([full!.rows.length, full!.space, full!.given]).toEqual([4, 0, 14]);
++    // Not at any price: covers under 85% of their size are too small.
++    size.groupName = 40;
++    expect(compact(groups(4)).map((page) => page.rows.length)).toEqual([3, 1]);
++  });
++});
+diff --git a/apps/readest-app/src/__tests__/components/settings/ControlPanelDevice.test.tsx b/apps/readest-app/src/__tests__/components/settings/ControlPanelDevice.test.tsx
+index 9fda3de..89d5ba1 100644
+--- a/apps/readest-app/src/__tests__/components/settings/ControlPanelDevice.test.tsx
++++ b/apps/readest-app/src/__tests__/components/settings/ControlPanelDevice.test.tsx
+@@ -371,8 +371,8 @@ const hideButtonsSwitch = () =>
+     ?.querySelector('input') as HTMLInputElement | null;
+ 
+ describe('Settings > Behavior > Device > Hide Bookshelf Buttons', () => {
+-  it('is on by default', () => {
+-    expect(DEFAULT_SYSTEM_SETTINGS.hideBookshelfPageButtons).toBe(true);
++  it('is off by default', () => {
++    expect(DEFAULT_SYSTEM_SETTINGS.hideBookshelfPager).toBe(false);
+   });
+ 
+   // The library shows its e-ink buttons from the global E-Ink setting, so a
 diff --git a/apps/readest-app/src/__tests__/utils/keepUnchanged.test.ts b/apps/readest-app/src/__tests__/utils/keepUnchanged.test.ts
 new file mode 100644
 index 0000000..12e45e8
@@ -29,11 +271,517 @@ index 0000000..12e45e8
 +    expect(keepUnchanged(current as typeof more, more)).toEqual(more);
 +  });
 +});
+diff --git a/apps/readest-app/src/app/library/components/Bookshelf.tsx b/apps/readest-app/src/app/library/components/Bookshelf.tsx
+index 2387b11..96b92f8 100644
+--- a/apps/readest-app/src/app/library/components/Bookshelf.tsx
++++ b/apps/readest-app/src/app/library/components/Bookshelf.tsx
+@@ -81,7 +81,7 @@ import { makeSafeFilename } from '@/utils/misc';
+ import { md5Fingerprint } from '@/utils/md5';
+ import { isTauriAppPlatform } from '@/services/environment';
+ import { isLocalSendEnabled } from '@/services/localsend/devicePrefs';
+-import { splitLibraryOpenIds } from '@/utils/audiobook';
++import { isAudiobook, splitLibraryOpenIds } from '@/utils/audiobook';
+ 
+ import { useSpatialNavigation } from '../hooks/useSpatialNavigation';
+ import DeleteConfirmAlert from '@/components/DeleteConfirmAlert';
+@@ -102,6 +102,7 @@ import LibrarySearchResults from './LibrarySearchResults';
+ import { getTTSCacheConfig } from '@/services/tts/providers/bookCacheStore';
+ import { isLibraryAudioAllowed, isLibraryAudioBook } from '@/services/tts/libraryAudio';
+ import { useTTSDownloadStore } from '@/store/ttsDownloadStore';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ const LibraryAudioDialog = dynamic(() => import('./LibraryAudioDialog'));
+ const AudioDownloadsDialog = dynamic(() => import('./AudioDownloadsDialog'));
+@@ -320,7 +321,11 @@ const Bookshelf: React.FC<BookshelfProps> = ({
+   // re-filtering and re-sorting every shelf.
+   const absServers = useABSServerStore((state) => state.servers);
+   const visibleBooks = useMemo(
+-    () => libraryBooks.filter((book) => !book.deletedAt && !isAbsBookOrphaned(book)),
++    // Audiobooks synced from other devices stay in the library, out of sight where they can't play.
++    () =>
++      libraryBooks
++        .filter((book) => !book.deletedAt && !isAbsBookOrphaned(book))
++        .filter((book) => hasAudio() || !isAudiobook(book)),
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+     [libraryBooks, absServers, settings.absServers],
+   );
+@@ -971,7 +976,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
+     // Use the stream's immediate wrapper so OS keeps the viewport inside the
+     // measured container instead of moving it beside an empty full-width div.
+     const root = scroller?.parentElement;
+-    if (scroller && root) {
++    if (scroller && root && scroller.dataset['paged'] === undefined) {
+       initialize({ target: root, elements: { viewport: scroller } });
+     }
+     return () => osInstance()?.destroy();
+@@ -1003,6 +1008,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
+       : [];
+ 
+   const audioSelection = useMemo(() => {
++    if (!hasAudio()) return [];
+     if (!isSelectMode || !selectedBooks.length || !getTTSCacheConfig().enabled) return [];
+     const ids = new Set(expandBookshelfSelection(selectedBooks, sortedBookshelfItems));
+     return filteredBooks.filter((book) => ids.has(book.hash) && isLibraryAudioBook(book));
+@@ -1235,6 +1241,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
+       ? selectModeActionsHeight + DEFAULT_FOOTER_HEIGHT
+       : DEFAULT_FOOTER_HEIGHT;
+ 
++  const isCompact = viewMode === 'compact' && !!settings.globalViewSettings?.isEink;
+   const renderBookshelfItem = useCallback(
+     (item: Book | BooksGroup, mode: LibraryViewModeType, shelf: BookshelfDefinition) => (
+       <BookshelfDragItem
+@@ -1251,6 +1258,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
+           skeuomorphicCovers={shelf.skeuomorphicCovers}
+           showPageCount={shelf.showPageCount}
+           coverOnly={!!shelf.coverOnly && mode === 'grid'}
++          compact={isCompact && shelf.layout === 'grid'}
+           isSelectMode={isSelectMode}
+           itemSelected={
+             'hash' in item
+@@ -1292,6 +1300,7 @@ const Bookshelf: React.FC<BookshelfProps> = ({
+       booksTransferProgress,
+       showSeriesIndex,
+       dragDisabled,
++      isCompact,
+     ],
+   );
+   const lastShelf = sections.at(-1)?.definition;
+@@ -1380,7 +1389,8 @@ const Bookshelf: React.FC<BookshelfProps> = ({
+             <BookshelfStream
+               {...bookshelfStreamKeys(searchParams?.toString() ?? '')}
+               pageNavigation={!!settings.globalViewSettings?.isEink}
+-              hidePageButtons={settings.hideBookshelfPageButtons}
++              compact={isCompact}
++              hidePageButtons={settings.hideBookshelfPager}
+               navigationBottomInset={
+                 selectModeActionsHeight ||
+                 (appService?.hasSafeAreaInset ? (safeAreaInsets?.bottom || 0) * 0.33 : 0)
+diff --git a/apps/readest-app/src/app/library/components/BookshelfItem.tsx b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
+index 2f51f84..9e6ba7a 100644
+--- a/apps/readest-app/src/app/library/components/BookshelfItem.tsx
++++ b/apps/readest-app/src/app/library/components/BookshelfItem.tsx
+@@ -97,6 +97,7 @@ interface BookshelfItemProps {
+   skeuomorphicCovers?: boolean;
+   showPageCount?: boolean;
+   coverOnly?: boolean;
++  compact?: boolean;
+   isSelectMode: boolean;
+   itemSelected: boolean;
+   /** A direct download's progress; a queued one is read from the store here. */
+@@ -128,6 +129,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+   skeuomorphicCovers,
+   showPageCount,
+   coverOnly = false,
++  compact = false,
+   isSelectMode,
+   itemSelected,
+   transferProgress,
+@@ -491,12 +493,14 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+     'format' in item ? { 'data-book-hash': item.hash } : { 'data-group-name': item.name };
+ 
+   return (
+-    <div className={clsx(mode === 'grid' ? 'h-full' : 'sm:hover:bg-base-300/50 px-4 sm:px-6')}>
++    <div
++      className={clsx(mode === 'grid' ? 'h-full' : 'not-eink:sm:hover:bg-base-300/50 px-4 sm:px-6')}
++    >
+       <div
+         className={clsx(
+           'visible-focus-inset-2 group',
+           mode === 'grid' &&
+-            'sm:hover:bg-base-300/50 flex h-full flex-col px-0 py-2 sm:rounded-md sm:px-4 sm:py-4',
++            'not-eink:sm:hover:bg-base-300/50 flex h-full flex-col px-0 py-2 sm:rounded-md sm:px-4 sm:py-4',
+           mode === 'list' && 'border-base-300 flex flex-col border-b py-2',
+           appService?.isMobileApp && 'no-context-menu',
+           pressing && mode === 'grid' ? 'not-eink:scale-95' : 'scale-100',
+@@ -566,6 +570,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+               coverFit={coverFit}
+               skeuomorphicCovers={skeuomorphicCovers}
+               coverOnly={coverOnly}
++              compact={compact}
+               isSelectMode={isSelectMode}
+               bookSelected={itemSelected}
+               transferProgress={transferProgress ?? queuedProgress}
+@@ -583,6 +588,7 @@ const BookshelfItem: React.FC<BookshelfItemProps> = ({
+               coverFit={coverFit}
+               skeuomorphicCovers={skeuomorphicCovers}
+               coverOnly={coverOnly}
++              compact={compact}
+               isSelectMode={isSelectMode}
+               groupSelected={itemSelected}
+             />
+diff --git a/apps/readest-app/src/app/library/components/BookshelfPages.tsx b/apps/readest-app/src/app/library/components/BookshelfPages.tsx
+new file mode 100644
+index 0000000..3d574d7
+--- /dev/null
++++ b/apps/readest-app/src/app/library/components/BookshelfPages.tsx
+@@ -0,0 +1,362 @@
++import {
++  useCallback,
++  useEffect,
++  useLayoutEffect,
++  useMemo,
++  useRef,
++  useState,
++  type ReactNode,
++} from 'react';
++import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
++import type { Book, BooksGroup } from '@/types/book';
++import type { BookshelfDefinition } from '@/types/bookshelf';
++import { useTranslation } from '@/hooks/useTranslation';
++import { doneWithKeptScreen } from '@/utils/keptScreen';
++import { TURN_PAGE_EVENT } from '@/utils/swipePaging';
++import { useLibraryPagination } from '../hooks/useLibraryPagination';
++import {
++  dealPages,
++  fitRows,
++  groupNameOf,
++  pageAt,
++  placeCovers,
++  positionOf,
++  type CoverPlaces,
++  type PagePosition,
++  type RowSize,
++} from '../utils/bookshelfPages';
++import type { StreamRow } from './BookshelfStream';
++
++export const PAGER_HEIGHT = 41;
++// Building a page of covers takes longer than showing one, so the next and the previous page are
++// built once the page has been turned, out of sight.
++const NEAR_PAGES_DELAY_MS = 400;
++
++// Outlive the library page while the reader is open: the place of the first item on the page shown,
++// and how tall a row of each kind of shelf comes out.
++const savedPlaces = new Map<string, number>();
++const rowSizes = new Map<string, RowSize>();
++
++/** A row of covers on a page: its spacing is that of `placeCovers`, not the cards' own. */
++export const CLOSE_COVERS =
++  '[&_.visible-focus-inset-2]:px-0! [&_.visible-focus-inset-2]:py-1! [&_.bookshelf-import-item]:mx-0! [&_.bookshelf-import-item]:my-1! max-sm:[&_.bookitem-main_.fallback-cover-title]:text-sm!';
++
++/** A book with a value for every line a card can have, to measure a card by. */
++const SAMPLE = {
++  hash: 'bookshelf-page-sample',
++  title: 'A title of so many words that it takes every line a card has for one, on any screen',
++  author: 'Author',
++  format: 'EPUB',
++  progress: [1, 2],
++  createdAt: 0,
++  updatedAt: 0,
++  metadata: { title: '', author: '', language: 'en', series: 'Series', description: 'Text' },
++} as unknown as Book;
++
++export const BookshelfPager = ({
++  page,
++  pages,
++  position,
++  hasPrevious,
++  hasNext,
++  onTurn,
++  bottomInset = 0,
++}: {
++  /** Counted from 0; left out where a shelf has no pages to count. */
++  page?: number;
++  pages?: number;
++  position?: PagePosition;
++  hasPrevious: boolean;
++  hasNext: boolean;
++  onTurn: (direction: number) => void;
++  bottomInset?: number;
++}) => {
++  const _ = useTranslation();
++  const single = pages === 1;
++  const describe = ({ from, to, total, kind }: PagePosition) => {
++    const count = total;
++    if (single) {
++      if (kind === 'books') return _('{{count}} books', { count });
++      if (kind === 'groups') return _('{{count}} groups', { count });
++      return _('{{count}} groups and books', { count });
++    }
++    const range = from === to ? `${from}` : _('{{from}} to {{to}}', { from, to });
++    if (kind === 'books') return _('{{range}} of {{count}} books', { range, count });
++    if (kind === 'groups') return _('{{range}} of {{count}} groups', { range, count });
++    return _('{{range}} of {{count}} groups and books', { range, count });
++  };
++  const button =
++    'flex h-10 min-w-24 shrink-0 items-center gap-0.5 text-sm font-medium disabled:text-[#999]! theme-dark:disabled:text-[#777]!';
++  return (
++    <nav
++      aria-label={_('Pagination')}
++      className='not-eink:hidden bg-base-100 border-base-content shrink-0 border-t px-3 sm:px-5'
++      style={{ paddingBottom: bottomInset }}
++    >
++      <div className='flex h-10 items-center justify-between gap-2'>
++        {single ? (
++          <span />
++        ) : (
++          <button
++            type='button'
++            className={button}
++            aria-label={_('Previous page')}
++            disabled={!hasPrevious}
++            onClick={() => onTurn(-1)}
++          >
++            <MdChevronLeft aria-hidden size={22} className='rtl:-scale-x-100' />
++            {_('Previous')}
++          </button>
++        )}
++        <div role='status' className='flex min-w-0 flex-col items-center text-center leading-4'>
++          {!single && pages !== undefined && (
++            <span className='text-[13px] font-semibold'>
++              {_('Page {{page}} of {{total}}', { page: page! + 1, total: pages })}
++            </span>
++          )}
++          {position && <span className='truncate text-xs'>{describe(position)}</span>}
++        </div>
++        {single ? (
++          <span />
++        ) : (
++          <button
++            type='button'
++            className={`${button} justify-end`}
++            aria-label={_('Next page')}
++            disabled={!hasNext}
++            onClick={() => onTurn(1)}
++          >
++            {_('Next')}
++            <MdChevronRight aria-hidden size={22} className='rtl:-scale-x-100' />
++          </button>
++        )}
++      </div>
++    </nav>
++  );
++};
++
++interface PagesProps {
++  rows: StreamRow[];
++  columns: number;
++  /** The size of the shelf, the pager included. */
++  width: number;
++  height: number;
++  scale: number;
++  scrollKey?: string;
++  hidePager: boolean;
++  compact: boolean;
++  bottomInset: number;
++  importTile?: ReactNode;
++  renderItem: (
++    item: Book | BooksGroup,
++    layout: 'grid' | 'list',
++    shelf: BookshelfDefinition,
++  ) => ReactNode;
++  renderRow: (row: StreamRow, places?: CoverPlaces, importTile?: ReactNode) => ReactNode;
++  onScrollerRef: (element: HTMLElement | null) => void;
++}
++
++/**
++ * The shelves as pages, for e-ink: whole rows only, one page in place of another, and where it is
++ * among them. Rows and covers give way a little so that a page comes out full.
++ */
++export const BookshelfPages = ({
++  rows,
++  columns,
++  width,
++  height,
++  scale,
++  scrollKey,
++  hidePager,
++  compact,
++  bottomInset,
++  importTile,
++  renderItem,
++  renderRow,
++  onScrollerRef,
++}: PagesProps) => {
++  const viewport = useRef<HTMLDivElement>(null);
++  const [element, setElement] = useState<HTMLDivElement | null>(null);
++  // A search or another order is another list: it starts at its first page, and leads back here.
++  const [shown, setShown] = useState({ scrollKey, place: savedPlaces.get(scrollKey ?? '') ?? 0 });
++  const place =
++    shown.scrollKey === scrollKey ? shown.place : (savedPlaces.get(scrollKey ?? '') ?? 0);
++  const [, setMeasured] = useState(0);
++  const otherHeights = useRef(new Map<string, number>());
++  const available = (hidePager ? height : height - PAGER_HEIGHT - bottomInset) / scale;
++
++  const sizeKey = (row: StreamRow) => {
++    const { layout, coverFit, coverOnly } = row.section.definition;
++    // Only a section with groups can tell how high their names are.
++    const names = compact && row.section.items.some((item) => 'books' in item);
++    return `${layout} ${coverFit} ${!!coverOnly} ${compact} ${names} ${columns} ${width / scale}`;
++  };
++  const kinds = new Map(
++    rows.filter((row) => row.type === 'items').map((row) => [sizeKey(row), row]),
++  );
++  const unknown = [...kinds].filter(([key]) => !rowSizes.has(key));
++  const sampleRef = useCallback((key: string, sample: HTMLDivElement | null) => {
++    if (!sample) return;
++    const heights = Array.from(sample.children, (cell) => cell.getBoundingClientRect().height);
++    if (!Math.max(...heights)) return;
++    const cover = sample.dataset['layout'] === 'grid' && sample.querySelector('.bookitem-main');
++    const isCompact = sample.dataset['compact'] === 'true';
++    const [book = 0, group = 0] = heights;
++    rowSizes.set(key, {
++      height: Math.ceil(isCompact ? book : Math.max(...heights)),
++      groupName: isCompact ? Math.max(0, Math.ceil(group) - Math.ceil(book)) : 0,
++      cover: cover ? cover.getBoundingClientRect().height : undefined,
++    });
++    setMeasured((n) => n + 1);
++  }, []);
++
++  const isReady = available > 0 && width > 0 && !unknown.length;
++  const heightOf = (row: StreamRow) =>
++    otherHeights.current.get(row.key) ??
++    { divider: 10, heading: 32, empty: 84, carousel: 240, items: 0, masonry: 0 }[row.type];
++  const sizeOf = (row: StreamRow) => rowSizes.get(sizeKey(row))!;
++  const fitOf = (row: StreamRow) => fitRows(sizeOf(row), available);
++  const pages = isReady ? dealPages(rows, available, fitOf, heightOf, sizeOf) : [];
++  const page = pageAt(pages, place);
++  const position = useMemo(
++    () => (isReady ? positionOf(pages, page) : undefined),
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++    [rows, page, pages.length, isReady],
++  );
++
++  const turn = (direction: number) => {
++    const next = pages[page + direction];
++    if (!next) return;
++    setShown({ scrollKey, place: next.start });
++    savedPlaces.set(scrollKey ?? '', next.start);
++  };
++  const latestTurn = useRef(turn);
++  useLayoutEffect(() => {
++    latestTurn.current = turn;
++  });
++  const turnPage = useCallback((direction: number) => latestTurn.current(direction), []);
++  useLibraryPagination(element, true, turnPage);
++  useEffect(() => {
++    if (!element) return;
++    const onTurn = (event: Event) => turnPage((event as CustomEvent<number>).detail);
++    element.addEventListener(TURN_PAGE_EVENT, onTurn);
++    return () => element.removeEventListener(TURN_PAGE_EVENT, onTurn);
++  }, [element, turnPage]);
++  useLayoutEffect(() => {
++    setElement(viewport.current);
++    onScrollerRef(viewport.current);
++    return () => onScrollerRef(null);
++  }, [onScrollerRef]);
++
++  // What isn't a row of books is measured once it is there, before anyone sees it.
++  useLayoutEffect(() => {
++    let changed = false;
++    for (const row of viewport.current?.querySelectorAll<HTMLElement>('[data-other-row]') ?? []) {
++      const key = row.dataset['otherRow']!;
++      const found = Math.ceil(row.getBoundingClientRect().height / scale);
++      if (found && found !== otherHeights.current.get(key)) {
++        otherHeights.current.set(key, found);
++        changed = true;
++      }
++    }
++    if (changed) setMeasured((n) => n + 1);
++  });
++
++  const [near, setNear] = useState<number[]>([]);
++  useEffect(() => {
++    if (!isReady) return;
++    const timer = setTimeout(() => setNear([page - 1, page, page + 1]), NEAR_PAGES_DELAY_MS);
++    return () => clearTimeout(timer);
++  }, [page, isReady]);
++  useLayoutEffect(() => {
++    if (isReady) doneWithKeptScreen();
++  }, [isReady]);
++
++  const mounted = [...new Set([...near, page])].filter((index) => pages[index]);
++  const last = pages.at(-1)?.rows.at(-1);
++  return (
++    <>
++      <div
++        ref={viewport}
++        className='relative min-h-0 flex-1 overflow-hidden'
++        data-paged={page}
++        data-testid='bookshelf-pages'
++      >
++        {unknown.map(([key, row]) => {
++          const { definition } = row.section;
++          const layout = definition.layout === 'list' ? 'list' : 'grid';
++          const group = row.section.items.find((item) => 'books' in item);
++          return (
++            <div key={key} aria-hidden inert className='invisible absolute inset-x-0 top-0'>
++              <div
++                ref={(sample) => sampleRef(key, sample)}
++                data-layout={layout}
++                data-compact={compact && layout === 'grid'}
++                className={`grid items-start ${layout === 'grid' ? CLOSE_COVERS : ''}`}
++                style={{
++                  gridTemplateColumns:
++                    layout === 'grid'
++                      ? `repeat(2, ${placeCovers(width / scale, columns).width}px)`
++                      : 'minmax(0, 1fr)',
++                  width: width / scale,
++                }}
++              >
++                <div className='min-w-0'>{renderItem(SAMPLE, layout, definition)}</div>
++                {group && <div className='min-w-0'>{renderItem(group, layout, definition)}</div>}
++              </div>
++            </div>
++          );
++        })}
++        {mounted.map((index) => {
++          const { rows: pageRows, space, given = 0 } = pages[index]!;
++          return (
++            <div
++              key={index}
++              className='transform-wrapper absolute inset-0'
++              aria-hidden={index !== page || undefined}
++              inert={index !== page}
++              data-page={index}
++              style={{
++                visibility: index === page ? undefined : 'hidden',
++                zoom: scale === 1 ? undefined : scale,
++              }}
++            >
++              {pageRows.map((row) => {
++                if (row.type !== 'items')
++                  return (
++                    <div key={row.key} data-other-row={row.key}>
++                      {renderRow(row)}
++                    </div>
++                  );
++                const fit = fitOf(row);
++                const size = sizeOf(row);
++                const height = fit.height - given + groupNameOf(row, size) + space;
++                const coverScale = fit.coverScale - (size.cover ? given / size.cover : 0);
++                return (
++                  <div key={row.key} className='grid' style={{ height, paddingBlock: space / 2 }}>
++                    {renderRow(
++                      row,
++                      placeCovers(width / scale, columns, coverScale),
++                      row === last ? importTile : undefined,
++                    )}
++                  </div>
++                );
++              })}
++            </div>
++          );
++        })}
++      </div>
++      {!hidePager && (
++        <BookshelfPager
++          page={page}
++          pages={pages.length}
++          position={position}
++          hasPrevious={page > 0}
++          hasNext={page + 1 < pages.length}
++          onTurn={turnPage}
++          bottomInset={bottomInset}
++        />
++      )}
++    </>
++  );
++};
 diff --git a/apps/readest-app/src/app/library/components/BookshelfStream.tsx b/apps/readest-app/src/app/library/components/BookshelfStream.tsx
-index 392715d..a6b72fb 100644
+index 392715d..43fdd11 100644
 --- a/apps/readest-app/src/app/library/components/BookshelfStream.tsx
 +++ b/apps/readest-app/src/app/library/components/BookshelfStream.tsx
-@@ -21,6 +21,7 @@ import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
+@@ -21,10 +21,13 @@ import { MdChevronLeft, MdChevronRight } from 'react-icons/md';
  import type { Book, BooksGroup } from '@/types/book';
  import type { BookshelfDefinition } from '@/types/bookshelf';
  import { bookshelfName } from '@/services/bookshelves/definitions';
@@ -41,7 +789,47 @@ index 392715d..a6b72fb 100644
  import { useTranslation } from '@/hooks/useTranslation';
  import { getDirFromUILanguage } from '@/utils/rtl';
  import { useLibraryPagination } from '../hooks/useLibraryPagination';
-@@ -336,6 +337,9 @@ const VirtuosoShelf = ({
+ import BookshelfMasonry from './BookshelfMasonry';
++import { pageColumns, type CoverPlaces } from '../utils/bookshelfPages';
++import { BookshelfPager, BookshelfPages, CLOSE_COVERS, PAGER_HEIGHT } from './BookshelfPages';
+ 
+ export interface ShelfSection {
+   definition: BookshelfDefinition;
+@@ -49,6 +52,8 @@ interface StreamProps {
+   pageNavigation?: boolean;
+   /** Drop the e-ink Previous/Next buttons; keys still page. */
+   hidePageButtons?: boolean;
++  /** The items are drawn compact: more of them fit. */
++  compact?: boolean;
+   navigationBottomInset?: number;
+   /** Identifies the shelf view; its scroll state survives remounts (open a book, come back). */
+   scrollKey?: string;
+@@ -62,7 +67,7 @@ const savedScrollStates = new Map<string, { rowKeys: string; state: StateSnapsho
+ // Seeds the first render after a remount, so the grid starts with the column
+ // count (and rows) it had when the snapshot was taken.
+ let lastStreamWidth = 0;
+-type StreamRow = {
++export type StreamRow = {
+   key: string;
+   section: ShelfSection;
+   type: 'divider' | 'heading' | 'empty' | 'carousel' | 'masonry' | 'items';
+@@ -310,6 +315,7 @@ interface VirtuosoShelfProps {
+   rowKeys: string;
+   scale: number;
+   overscan: number;
++  pageNavigation: boolean;
+   footerHeight: number;
+   importAction?: ReactNode;
+   handleScrollerRef: (element: HTMLElement | Window | null) => void;
+@@ -323,6 +329,7 @@ const VirtuosoShelf = ({
+   rowKeys,
+   scale,
+   overscan,
++  pageNavigation,
+   footerHeight,
+   importAction,
+   handleScrollerRef,
+@@ -336,6 +343,9 @@ const VirtuosoShelf = ({
    const [restore] = useState(() => {
      const saved = scrollKey === undefined ? undefined : savedScrollStates.get(scrollKey);
      if (!saved) return {};
@@ -51,7 +839,7 @@ index 392715d..a6b72fb 100644
      return saved.rowKeys === rowKeys
        ? { state: saved.state }
        : { scrollTop: saved.state.scrollTop };
-@@ -360,13 +364,37 @@ const VirtuosoShelf = ({
+@@ -360,20 +370,46 @@ const VirtuosoShelf = ({
    // none to wait for); a sort or search swaps the rows without a remount.
    const [renderedRows, setRenderedRows] = useState<StreamRow[] | null>(null);
    const showAction = renderedRows === rows || rows.length === 0;
@@ -90,6 +878,665 @@ index 392715d..a6b72fb 100644
        <Virtuoso
          ref={virtuoso}
          restoreStateFrom={restore.state}
+         initialScrollTop={restore.scrollTop}
+         style={scale !== 1 ? { overflowX: 'hidden' } : undefined}
+         data={rows}
+-        overscan={overscan}
++        // `overscan` only adds rows once the ones ahead run out; paging needs them on both sides.
++        overscan={pageNavigation ? 0 : overscan}
++        increaseViewportBy={pageNavigation ? overscan : 0}
+         defaultItemHeight={200}
+         context={context}
+         components={COMPONENTS}
+@@ -404,6 +440,7 @@ export default function BookshelfStream({
+   scale = 1,
+   pageNavigation = false,
+   hidePageButtons = false,
++  compact = false,
+   navigationBottomInset = 0,
+   scrollKey,
+   navigationKey,
+@@ -422,7 +459,10 @@ export default function BookshelfStream({
+   );
+   const [start, setStart] = useState(true);
+   const [end, setEnd] = useState(true);
+-  const turnPage = useLibraryPagination(scroller, pageNavigation);
++  // Masonry tiles stand in no rows a page could hold whole: such a shelf goes on scrolling.
++  const isPaged =
++    pageNavigation && !sections.some((section) => section.definition.layout === 'masonry');
++  const turnPage = useLibraryPagination(scroller, pageNavigation && !isPaged);
+   useEffect(() => {
+     const element = root.current;
+     if (!element) return;
+@@ -436,16 +476,21 @@ export default function BookshelfStream({
+     measure();
+     return () => observer.disconnect();
+   }, []);
+-  const columns = bookshelfColumns(width / scale, autoColumns, fixedColumns);
+-  // E-ink paging needs the next page's rows mounted before it turns.
++  const ownColumns = bookshelfColumns(width / scale, autoColumns, fixedColumns);
++  const pager = hidePageButtons ? 0 : PAGER_HEIGHT + navigationBottomInset;
++  const columns =
++    isPaged && autoColumns && width && height
++      ? pageColumns(width / scale, (height - pager) / scale, ownColumns, compact)
++      : ownColumns;
++  // E-ink paging needs the rows of the next and the previous page mounted before it turns.
+   const overscan = pageNavigation ? Math.max(400, height) : 400;
+-  const includeImport = !!importTile;
++  const includeImport = !!importTile && !isPaged;
+   const rows = useMemo(
+     () => buildBookshelfRows(sections, columns, includeImport),
+     [sections, columns, includeImport],
+   );
+   const rowKeys = useMemo(() => rows.map((row) => row.key).join('\n'), [rows]);
+-  const renderRowContent = (row: StreamRow) => {
++  const renderRowContent = (row: StreamRow, places?: CoverPlaces, tile = importTile) => {
+     const { definition } = row.section;
+     const name = definition.name || _(bookshelfName(definition));
+     if (row.type === 'divider')
+@@ -480,7 +525,7 @@ export default function BookshelfStream({
+             columns={columns}
+             width={width / scale}
+             renderItem={renderItem}
+-            hidePageButtons={hidePageButtons}
++            hidePageButtons={hidePageButtons || pageNavigation}
+           />
+         </div>
+       );
+@@ -509,18 +554,31 @@ export default function BookshelfStream({
+           className={clsx(
+             'bookshelf-items transform-wrapper grid',
+             // List rows carry their own responsive side padding.
+-            definition.layout === 'grid' && 'gap-x-4 px-4 sm:gap-x-0 sm:px-2',
++            definition.layout === 'grid' &&
++              (places ? CLOSE_COVERS : 'gap-x-4 px-4 sm:gap-x-0 sm:px-2'),
++            // The name under a group's box is no reason for the books beside it to stand lower.
++            compact && 'items-start',
+           )}
+-          style={{
+-            gridTemplateColumns: `repeat(${definition.layout === 'grid' ? columns : 1}, minmax(0, 1fr))`,
+-          }}
++          style={
++            places && definition.layout === 'grid'
++              ? {
++                  gridTemplateColumns: `repeat(${columns}, ${places.width}px)`,
++                  columnGap: places.gap,
++                  paddingInline: places.margin,
++                }
++              : {
++                  gridTemplateColumns: `repeat(${definition.layout === 'grid' ? columns : 1}, minmax(0, 1fr))`,
++                }
++          }
+         >
+           {row.items!.map((item) => (
+             <div key={`${definition.id}:${itemKey(item)}`} className='min-w-0'>
+               {renderItem(item, definition.layout === 'list' ? 'list' : 'grid', definition)}
+             </div>
+           ))}
+-          {row.hasImport && <div className='min-w-0'>{importTile}</div>}
++          {(row.hasImport || (isPaged && tile && row.items!.length < columns)) && (
++            <div className='min-w-0'>{tile}</div>
++          )}
+         </div>
+       </ShelfCovers>
+     );
+@@ -532,47 +590,47 @@ export default function BookshelfStream({
+         className='flex h-full min-h-0 w-full flex-col'
+         data-testid='bookshelf-stream'
+       >
+-        <VirtuosoShelf
+-          key={navigationKey ?? scrollKey ?? '__default__'}
+-          scrollKey={scrollKey}
+-          rows={rows}
+-          rowKeys={rowKeys}
+-          scale={scale}
+-          overscan={overscan}
+-          footerHeight={footerHeight}
+-          importAction={importAction}
+-          handleScrollerRef={handleScrollerRef}
+-          setStart={setStart}
+-          setEnd={setEnd}
+-          renderRowContent={renderRowContent}
+-        />
+-        {pageNavigation && !hidePageButtons && (
+-          <nav
+-            aria-label={_('Pagination')}
+-            className='not-eink:hidden bg-base-100 border-base-content shrink-0 border-t px-4 sm:px-6'
+-            style={{ paddingBottom: navigationBottomInset }}
+-          >
+-            <div className='flex justify-end gap-2 py-2'>
+-              <button
+-                type='button'
+-                className='btn btn-ghost eink-bordered min-h-11'
+-                aria-label={_('Previous page')}
+-                disabled={start}
+-                onClick={() => turnPage(-1)}
+-              >
+-                {_('Previous')}
+-              </button>
+-              <button
+-                type='button'
+-                className='btn btn-ghost eink-bordered min-h-11'
+-                aria-label={_('Next page')}
+-                disabled={end}
+-                onClick={() => turnPage(1)}
+-              >
+-                {_('Next')}
+-              </button>
+-            </div>
+-          </nav>
++        {isPaged ? (
++          <BookshelfPages
++            key={navigationKey ?? scrollKey ?? '__default__'}
++            rows={rows}
++            columns={columns}
++            width={width}
++            height={height}
++            scale={scale}
++            scrollKey={scrollKey}
++            hidePager={hidePageButtons}
++            compact={compact}
++            bottomInset={navigationBottomInset}
++            importTile={importTile}
++            renderItem={renderItem}
++            renderRow={renderRowContent}
++            onScrollerRef={handleScrollerRef}
++          />
++        ) : (
++          <VirtuosoShelf
++            key={navigationKey ?? scrollKey ?? '__default__'}
++            scrollKey={scrollKey}
++            rows={rows}
++            rowKeys={rowKeys}
++            scale={scale}
++            overscan={overscan}
++            pageNavigation={pageNavigation}
++            footerHeight={footerHeight}
++            importAction={importAction}
++            handleScrollerRef={handleScrollerRef}
++            setStart={setStart}
++            setEnd={setEnd}
++            renderRowContent={renderRowContent}
++          />
++        )}
++        {pageNavigation && !isPaged && !hidePageButtons && (
++          <BookshelfPager
++            hasPrevious={!start}
++            hasNext={!end}
++            onTurn={turnPage}
++            bottomInset={navigationBottomInset}
++          />
+         )}
+       </div>
+     </LibraryPageDurationsContext.Provider>
+diff --git a/apps/readest-app/src/app/library/components/CompactCover.tsx b/apps/readest-app/src/app/library/components/CompactCover.tsx
+new file mode 100644
+index 0000000..b657126
+--- /dev/null
++++ b/apps/readest-app/src/app/library/components/CompactCover.tsx
+@@ -0,0 +1,68 @@
++import type { CSSProperties, ReactNode } from 'react';
++import type { Book } from '@/types/book';
++import { getProgressPercentage } from '../utils/libraryUtils';
++
++/**
++ * How much higher a cover of 28:41 with its bar and outline is than one as wide without them: 7 px of
++ * bar and 2 px of outline, less the 3 px that the outline takes from the cover's height at its sides.
++ */
++const COMPACT_BAR_HEIGHT = 6;
++
++const progressOf = (book: Book) => {
++  if (book.readingStatus === 'finished') return 100;
++  if (book.readingStatus === 'unread') return 0;
++  return getProgressPercentage(book) || 0;
++};
++
++/** What gives a cell of the compact library its height, the same for covers of all proportions. */
++const CellHeight = () => (
++  <div
++    aria-hidden
++    className='col-start-1 row-start-1 aspect-28/41 w-full'
++    style={{ marginBottom: COMPACT_BAR_HEIGHT }}
++  />
++);
++
++/** The box of a group: as high as the books beside it with their bars. */
++export const CompactGroupBox = ({ children }: { children: ReactNode }) => (
++  <div className='relative grid w-full'>
++    <CellHeight />
++    <div className='absolute inset-0 flex'>{children}</div>
++  </div>
++);
++
++/** A cover and the bar attached to its bottom edge, in one outline, on the bottom of its cell. */
++const CompactCover = ({
++  book,
++  style,
++  children,
++}: {
++  /** Whose progress the bar shows. */
++  book: Book;
++  style?: CSSProperties;
++  children: ReactNode;
++}) => (
++  <div className='relative grid w-full items-end'>
++    <CellHeight />
++    <div
++      className='compact-cover bg-base-content border-base-content col-start-1 row-start-1 flex flex-col overflow-hidden rounded-sm border'
++      style={style}
++    >
++      {children}
++      <div
++        className='border-base-content bg-base-100 h-[7px] shrink-0 rounded-b-[3px] border-t'
++        role='progressbar'
++        aria-valuenow={progressOf(book)}
++        aria-valuemin={0}
++        aria-valuemax={100}
++      >
++        <div
++          className={`h-full rounded-es-[3px] bg-[#555] theme-dark:bg-[#aaa] ${progressOf(book) === 100 ? 'rounded-ee-[3px]' : ''}`}
++          style={{ width: `${progressOf(book)}%` }}
++        />
++      </div>
++    </div>
++  </div>
++);
++
++export default CompactCover;
+diff --git a/apps/readest-app/src/app/library/components/GroupItem.tsx b/apps/readest-app/src/app/library/components/GroupItem.tsx
+index 8210d93..70ef3aa 100644
+--- a/apps/readest-app/src/app/library/components/GroupItem.tsx
++++ b/apps/readest-app/src/app/library/components/GroupItem.tsx
+@@ -9,6 +9,7 @@ import { LibraryViewModeType, LibraryCoverFitType } from '@/types/settings';
+ import BookCover from '@/components/BookCover';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { getDirFromUILanguage } from '@/utils/rtl';
++import { CompactGroupBox } from './CompactCover';
+ 
+ interface GroupItemProps {
+   mode: LibraryViewModeType;
+@@ -16,6 +17,8 @@ interface GroupItemProps {
+   coverFit?: LibraryCoverFitType;
+   skeuomorphicCovers?: boolean;
+   coverOnly?: boolean;
++  /** The name inside the outline, at the height of the books beside it. */
++  compact?: boolean;
+   isSelectMode: boolean;
+   groupSelected: boolean;
+ }
+@@ -26,6 +29,7 @@ const GroupItem: React.FC<GroupItemProps> = ({
+   coverFit,
+   skeuomorphicCovers,
+   coverOnly = false,
++  compact = false,
+   isSelectMode,
+   groupSelected,
+ }) => {
+@@ -110,129 +114,136 @@ const GroupItem: React.FC<GroupItemProps> = ({
+     scrollByHalf(1);
+   };
+ 
+-  return (
+-    <div className={clsx('group-item', appService?.hasContextMenu ? 'cursor-pointer' : '')}>
++  const tile = (
++    <div
++      title={coverOnly ? groupLabel : undefined}
++      className={clsx(
++        'groupitem-main relative flex overflow-hidden rounded-sm',
++        mode === 'grid' &&
++          (compact
++            ? 'bg-base-100 w-full items-center justify-center'
++            : 'bg-base-100 aspect-[28/41] items-center justify-center shadow-md'),
++        mode === 'list' && 'items-center justify-start gap-4 py-2',
++      )}
++    >
+       <div
+-        title={coverOnly ? groupLabel : undefined}
+         className={clsx(
+-          'groupitem-main relative flex overflow-hidden rounded-sm',
+-          mode === 'grid' && 'bg-base-100 aspect-[28/41] items-center justify-center shadow-md',
+-          mode === 'list' && 'items-center justify-start gap-4 py-2',
++          mode === 'grid' && 'flex h-full w-full p-2',
++          mode === 'list' && 'relative min-w-0 max-w-[85%]',
+         )}
+       >
+         <div
++          ref={mode === 'list' ? scrollContainerRef : undefined}
+           className={clsx(
+-            mode === 'grid' && 'flex h-full w-full p-2',
+-            mode === 'list' && 'relative min-w-0 max-w-[85%]',
++            mode === 'grid' && 'grid w-full grid-cols-2 grid-rows-2 gap-1 overflow-hidden',
++            mode === 'list' && 'flex h-28 gap-2 overflow-x-auto overflow-y-hidden',
++            mode === 'list' ? 'library-list-item' : 'library-grid-item',
+           )}
++          style={
++            mode === 'list'
++              ? {
++                  scrollbarWidth: 'none',
++                  msOverflowStyle: 'none',
++                  WebkitOverflowScrolling: 'touch',
++                  transform: 'translateZ(0)',
++                  willChange: 'scroll-position',
++                }
++              : undefined
++          }
++          onScroll={mode === 'list' ? handleScroll : undefined}
+         >
+-          <div
+-            ref={mode === 'list' ? scrollContainerRef : undefined}
+-            className={clsx(
+-              mode === 'grid' && 'grid w-full grid-cols-2 grid-rows-2 gap-1 overflow-hidden',
+-              mode === 'list' && 'flex h-28 gap-2 overflow-x-auto overflow-y-hidden',
+-              mode === 'list' ? 'library-list-item' : 'library-grid-item',
+-            )}
+-            style={
+-              mode === 'list'
+-                ? {
+-                    scrollbarWidth: 'none',
+-                    msOverflowStyle: 'none',
+-                    WebkitOverflowScrolling: 'touch',
+-                    transform: 'translateZ(0)',
+-                    willChange: 'scroll-position',
+-                  }
+-                : undefined
+-            }
+-            onScroll={mode === 'list' ? handleScroll : undefined}
+-          >
+-            {group.books.slice(0, mode === 'grid' ? 4 : undefined).map((book) => (
+-              <div
+-                key={book.hash}
+-                className={clsx(
+-                  'relative aspect-[28/41] h-full',
+-                  mode === 'grid' && 'w-full',
+-                  mode === 'list' && 'shrink-0',
+-                )}
+-              >
+-                <BookCover
+-                  book={book}
+-                  coverFit={coverFit}
+-                  isPreview
+-                  showSpine={skeuomorphicCovers ?? settings.librarySkeuomorphicCovers}
+-                  imageClassName='rounded-[2px]'
+-                />
+-              </div>
+-            ))}
+-          </div>
+-          {mode === 'list' && showLeftArrow && (
+-            <div className='absolute start-[-0.5px] top-0 h-full w-12'>
+-              <div className='from-base-200/85 via-base-200/20 absolute inset-0 bg-linear-to-r to-transparent rtl:bg-linear-to-l'></div>
+-              <button
+-                aria-label={isRtl ? _('Scroll right') : _('Scroll left')}
+-                onClick={handleLeftArrowClick}
+-                onPointerDown={(e) => stopEvent(e)}
+-                onPointerUp={(e) => stopEvent(e)}
+-                onPointerMove={(e) => stopEvent(e)}
+-                onPointerCancel={(e) => stopEvent(e)}
+-                onPointerLeave={(e) => stopEvent(e)}
+-                className='absolute start-2 top-1/2 -translate-y-1/2 transition-all duration-200 hover:scale-110'
+-              >
+-                <div className='bg-base-100 border-base-content/10 hover:border-base-content/30 rounded-full border p-1 shadow-xs transition-colors duration-200'>
+-                  <MdChevronLeft
+-                    size={16}
+-                    className='text-base-content/50 hover:text-base-content/70 rtl:-scale-x-100'
+-                  />
+-                </div>
+-              </button>
+-            </div>
+-          )}
+-          {mode === 'list' && showRightArrow && (
+-            <div className='absolute end-[-0.5px] top-0 h-full w-12'>
+-              <div className='from-base-200/85 via-base-200/20 absolute inset-0 bg-linear-to-l to-transparent rtl:bg-linear-to-r'></div>
+-              <button
+-                aria-label={isRtl ? _('Scroll left') : _('Scroll right')}
+-                onClick={handleRightArrowClick}
+-                onPointerDown={(e) => stopEvent(e)}
+-                onPointerUp={(e) => stopEvent(e)}
+-                onPointerMove={(e) => stopEvent(e)}
+-                onPointerCancel={(e) => stopEvent(e)}
+-                onPointerLeave={(e) => stopEvent(e)}
+-                className='absolute end-2 top-1/2 -translate-y-1/2 transition-all duration-200 hover:scale-110'
+-              >
+-                <div className='bg-base-100 border-base-content/10 hover:border-base-content/30 rounded-full border p-1 shadow-xs transition-colors duration-200'>
+-                  <MdChevronRight
+-                    size={16}
+-                    className='text-base-content/50 hover:text-base-content/70 rtl:-scale-x-100'
+-                  />
+-                </div>
+-              </button>
++          {group.books.slice(0, mode === 'grid' ? 4 : undefined).map((book) => (
++            <div
++              key={book.hash}
++              className={clsx(
++                'relative aspect-[28/41] h-full',
++                mode === 'grid' && 'w-full',
++                mode === 'list' && 'shrink-0',
++              )}
++            >
++              <BookCover
++                book={book}
++                coverFit={coverFit}
++                isPreview
++                showSpine={skeuomorphicCovers ?? settings.librarySkeuomorphicCovers}
++                imageClassName='rounded-[2px]'
++              />
+             </div>
+-          )}
++          ))}
+         </div>
+-        {mode === 'list' && (
+-          <div
+-            title={groupLabel}
+-            dir='auto'
+-            className='text-base-content/75 w-28 min-w-24 max-w-40 overflow-hidden text-ellipsis text-base font-semibold [text-align:-webkit-match-parent] [text-align:match-parent]'
+-          >
+-            {groupLabel}
++        {mode === 'list' && showLeftArrow && (
++          <div className='absolute start-[-0.5px] top-0 h-full w-12'>
++            <div className='from-base-200/85 via-base-200/20 absolute inset-0 bg-linear-to-r to-transparent rtl:bg-linear-to-l'></div>
++            <button
++              aria-label={isRtl ? _('Scroll right') : _('Scroll left')}
++              onClick={handleLeftArrowClick}
++              onPointerDown={(e) => stopEvent(e)}
++              onPointerUp={(e) => stopEvent(e)}
++              onPointerMove={(e) => stopEvent(e)}
++              onPointerCancel={(e) => stopEvent(e)}
++              onPointerLeave={(e) => stopEvent(e)}
++              className='absolute start-2 top-1/2 -translate-y-1/2 transition-all duration-200 hover:scale-110'
++            >
++              <div className='bg-base-100 border-base-content/10 hover:border-base-content/30 rounded-full border p-1 shadow-xs transition-colors duration-200'>
++                <MdChevronLeft
++                  size={16}
++                  className='text-base-content/50 hover:text-base-content/70 rtl:-scale-x-100'
++                />
++              </div>
++            </button>
+           </div>
+         )}
+-        {groupSelected && (
+-          <div className='absolute inset-0 bg-black opacity-30 transition-opacity duration-300'></div>
+-        )}
+-        {isSelectMode && (
+-          <div className='absolute bottom-1 end-1'>
+-            {groupSelected ? (
+-              <MdCheckCircle className='fill-blue-500' />
+-            ) : (
+-              <MdCheckCircleOutline className='fill-gray-300 drop-shadow-xs' />
+-            )}
++        {mode === 'list' && showRightArrow && (
++          <div className='absolute end-[-0.5px] top-0 h-full w-12'>
++            <div className='from-base-200/85 via-base-200/20 absolute inset-0 bg-linear-to-l to-transparent rtl:bg-linear-to-r'></div>
++            <button
++              aria-label={isRtl ? _('Scroll left') : _('Scroll right')}
++              onClick={handleRightArrowClick}
++              onPointerDown={(e) => stopEvent(e)}
++              onPointerUp={(e) => stopEvent(e)}
++              onPointerMove={(e) => stopEvent(e)}
++              onPointerCancel={(e) => stopEvent(e)}
++              onPointerLeave={(e) => stopEvent(e)}
++              className='absolute end-2 top-1/2 -translate-y-1/2 transition-all duration-200 hover:scale-110'
++            >
++              <div className='bg-base-100 border-base-content/10 hover:border-base-content/30 rounded-full border p-1 shadow-xs transition-colors duration-200'>
++                <MdChevronRight
++                  size={16}
++                  className='text-base-content/50 hover:text-base-content/70 rtl:-scale-x-100'
++                />
++              </div>
++            </button>
+           </div>
+         )}
+       </div>
+-      {mode === 'grid' && !coverOnly && (
++      {mode === 'list' && (
++        <div
++          title={groupLabel}
++          dir='auto'
++          className='text-base-content/75 w-28 min-w-24 max-w-40 overflow-hidden text-ellipsis text-base font-semibold [text-align:-webkit-match-parent] [text-align:match-parent]'
++        >
++          {groupLabel}
++        </div>
++      )}
++      {groupSelected && (
++        <div className='absolute inset-0 bg-black opacity-30 transition-opacity duration-300'></div>
++      )}
++      {isSelectMode && (
++        <div className='absolute bottom-1 end-1'>
++          {groupSelected ? (
++            <MdCheckCircle className='fill-blue-500' />
++          ) : (
++            <MdCheckCircleOutline className='fill-gray-300 drop-shadow-xs' />
++          )}
++        </div>
++      )}
++    </div>
++  );
++
++  return (
++    <div className={clsx('group-item', appService?.hasContextMenu ? 'cursor-pointer' : '')}>
++      {compact ? <CompactGroupBox>{tile}</CompactGroupBox> : tile}
++      {mode === 'grid' && (compact || !coverOnly) && (
+         <div className={clsx('flex w-full flex-col pt-2')}>
+           <div className='min-w-0 flex-1'>
+             {/* Its own direction, as for book titles in BookItem. */}
+@@ -244,7 +255,7 @@ const GroupItem: React.FC<GroupItemProps> = ({
+               {groupLabel}
+             </h4>
+           </div>
+-          <div className='placeholder' style={{ height: `${iconSize15}px` }}></div>
++          {!compact && <div className='placeholder' style={{ height: `${iconSize15}px` }}></div>}
+         </div>
+       )}
+     </div>
+diff --git a/apps/readest-app/src/app/library/components/ViewMenu.tsx b/apps/readest-app/src/app/library/components/ViewMenu.tsx
+index 7232153..24ef387 100644
+--- a/apps/readest-app/src/app/library/components/ViewMenu.tsx
++++ b/apps/readest-app/src/app/library/components/ViewMenu.tsx
+@@ -40,7 +40,9 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
+   const { settings } = useSettingsStore();
+   const library = useLibraryStore((s) => s.library);
+ 
+-  const viewMode = searchParams?.get('view') || settings.libraryViewMode;
++  const isEink = !!settings.globalViewSettings?.isEink;
++  const savedViewMode = searchParams?.get('view') || settings.libraryViewMode;
++  const viewMode = savedViewMode === 'compact' && !isEink ? 'grid' : savedViewMode;
+   const autoColumns = settings.libraryAutoColumns;
+   const columns = settings.libraryColumns;
+   const groupBy = ensureLibraryGroupByType(searchParams?.get('groupBy'), settings.libraryGroupBy);
+@@ -94,6 +96,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({ setIsDropdownOpen }) => {
+     { label: _('List'), value: 'list' },
+     { label: _('Grid'), value: 'grid' },
+     { label: _('Masonry'), value: 'masonry' },
++    ...(isEink ? [{ label: _('Compact'), value: 'compact' }] : []),
+   ];
+ 
+   const groupByOptions = Object.entries(BOOKSHELF_GROUP_LABELS).map(([value, label]) => ({
+diff --git a/apps/readest-app/src/app/library/hooks/useLibraryPagination.ts b/apps/readest-app/src/app/library/hooks/useLibraryPagination.ts
+index ca5ae24..1d9eba9 100644
+--- a/apps/readest-app/src/app/library/hooks/useLibraryPagination.ts
++++ b/apps/readest-app/src/app/library/hooks/useLibraryPagination.ts
+@@ -5,6 +5,7 @@ import { useDeviceControlStore } from '@/store/deviceStore';
+ import { GAMEPAD_INPUT_EVENT } from '@/hooks/useGamepad';
+ import { eventDispatcher } from '@/utils/event';
+ import { isPencilNativeKey, normalizeDomKeyEvent, resolvePageTurn } from '@/utils/keybinding';
++import { turnRowPage } from '@/utils/rowPaging';
+ 
+ // Android's library gets the D-pad as arrow keys, while the reader reads it
+ // through the Gamepad API: a binding recorded there names the D-pad button.
+@@ -15,66 +16,22 @@ const ANDROID_DPAD: Record<string, string> = {
+   ArrowRight: 'Button15',
+ };
+ 
+-export function useLibraryPagination(scroller: HTMLElement | null, enabled: boolean) {
++/** Turns the pages of `scroller`, or of a shelf that has its own way to, `turn`. */
++export function useLibraryPagination(
++  scroller: HTMLElement | null,
++  enabled: boolean,
++  turn?: (direction: number) => void,
++) {
+   const { appService } = useEnv();
+   const hardware = useSettingsStore((s) => s.settings.hardwarePageTurner);
+   const volumeKeys = useSettingsStore((s) => !!s.settings.globalViewSettings?.volumeKeysToFlip);
+ 
+   const turnPage = useCallback(
+     (direction: number) => {
+-      if (!scroller) return;
+-      const viewport = scroller.getBoundingClientRect();
+-      const top = scroller.scrollTop;
+-      const height = scroller.clientHeight;
+-      const anchors: { top: number; bottom: number }[] = [];
+-      let headingTop: number | undefined;
+-      for (const row of scroller.querySelectorAll<HTMLElement>('[data-page-row]')) {
+-        const bounds = row.getBoundingClientRect();
+-        const rowTop = bounds.top - viewport.top + top;
+-        if (row.dataset['pageRow'] === 'heading' || row.dataset['pageRow'] === 'divider') {
+-          headingTop ??= rowTop;
+-        } else {
+-          anchors.push({ top: headingTop ?? rowTop, bottom: bounds.bottom - viewport.top + top });
+-          headingTop = undefined;
+-        }
+-      }
+-      // Repeat a partly visible row on the next page. Group headings/dividers
+-      // with their first row rather than leaving a heading alone at the bottom.
+-      // A single oversized row (for example a large-cover carousel) still needs
+-      // to be traversable. Never skip its middle or get stuck on its heading.
+-      let next: number;
+-      if (direction > 0) {
+-        const cut = anchors.filter((row) => row.bottom > top + height + 1);
+-        // Beside a masonry tile taller than the page, start at the next tile it
+-        // cut off, so that one shows in full.
+-        next =
+-          cut[0] && cut[0].top > top + 1
+-            ? cut[0].top
+-            : Math.min(cut.find((row) => row.top > top + 1)?.top ?? Infinity, top + height);
+-      } else {
+-        const target = anchors.find((row) => row.top >= top - height - 1 && row.top < top - 1);
+-        // Masonry tiles sit beside each other, so starting at the first one can
+-        // cut off another at the bottom that the top of this page cut off too.
+-        // End the page low enough to show that one in full. Grid rows never
+-        // sit side by side, so grids page as before.
+-        const beside = (row: (typeof anchors)[number]) =>
+-          anchors.some(
+-            (other) => other !== row && other.top < row.bottom - 1 && other.bottom > row.top + 1,
+-          );
+-        const cutAbove = anchors.filter(
+-          (row) =>
+-            row.top < top - 1 &&
+-            row.bottom > top + 1 &&
+-            row.bottom - row.top <= height &&
+-            beside(row),
+-        );
+-        next = target
+-          ? Math.max(target.top, ...cutAbove.map((row) => row.bottom - height))
+-          : top - height;
+-      }
+-      scroller.scrollTo({ top: Math.max(0, next), behavior: 'instant' });
++      if (turn) turn(direction);
++      else if (scroller) turnRowPage(scroller, direction);
+     },
+-    [scroller],
++    [scroller, turn],
+   );
+ 
+   useEffect(() => {
 diff --git a/apps/readest-app/src/app/library/hooks/useOpenBook.ts b/apps/readest-app/src/app/library/hooks/useOpenBook.ts
 index 22feeae..74ab291 100644
 --- a/apps/readest-app/src/app/library/hooks/useOpenBook.ts
@@ -136,6 +1583,214 @@ index 4e3775c..1b9f2bc 100644
  
        // Re-grant fs_scope / asset_protocol_scope for every external
        // library folder the user registered in a previous session, so
+diff --git a/apps/readest-app/src/app/library/utils/bookshelfPages.ts b/apps/readest-app/src/app/library/utils/bookshelfPages.ts
+new file mode 100644
+index 0000000..6fef56f
+--- /dev/null
++++ b/apps/readest-app/src/app/library/utils/bookshelfPages.ts
+@@ -0,0 +1,202 @@
++import type { Book, BooksGroup } from '@/types/book';
++import type { StreamRow } from '../components/BookshelfStream';
++
++/** A row of a shelf as it comes out by itself, and the part of it that is the cover. */
++export interface RowSize {
++  height: number;
++  /** What a narrower cover makes shorter; nothing in a list. */
++  cover?: number;
++  /** What a row with a group in it needs besides, for the group's name: compact books have none. */
++  groupName?: number;
++}
++export interface RowFit {
++  perPage: number;
++  height: number;
++  /** From one row to the next on a full page: the height and the space the page has to spare. */
++  pitch: number;
++  /** The size of the covers, 1 as they came. */
++  coverScale: number;
++}
++export interface BookshelfPage {
++  rows: StreamRow[];
++  /** Added to each row of books. */
++  space: number;
++  /** What the covers of each row give up of their height, for the names of groups. */
++  given?: number;
++  /** The place of the page's first item among all, to find the page again by. */
++  start: number;
++}
++
++// Of the space a page has to spare, what a row takes and still looks like one of a shelf. With more
++// than that, smaller covers make room for one more row, but not smaller than this.
++const MAX_ROW_SPACE = 32;
++const MIN_COVER_SCALE = 0.85;
++// Nobody sees that these are smaller.
++const SAME_COVER_SCALE = 0.95;
++
++/** Where the covers of a row stand. */
++export interface CoverPlaces {
++  width: number;
++  gap: number;
++  margin: number;
++}
++
++/** `columns` covers over the width of a page, close together. What smaller ones leave free goes to the
++ * gaps, and only a little of it to the margins. */
++export const placeCovers = (width: number, columns: number, coverScale = 1): CoverPlaces => {
++  const [margin, gap] = width >= 640 ? [16, 12] : [12, 8];
++  const natural = (width - 2 * margin - (columns - 1) * gap) / columns;
++  // Whole pixels of the screen, so that no outline stands a pixel off its cover.
++  const ratio = (typeof window !== 'undefined' && window.devicePixelRatio) || 1;
++  const whole = (value: number) => Math.floor(value * ratio + 0.01) / ratio;
++  const cover = whole(natural * Math.min(1, coverScale));
++  const even = (width - columns * cover) / (columns + 1);
++  const side = whole(columns > 1 ? Math.min(Math.max(margin, even), margin + 4) : even);
++  return {
++    width: cover,
++    margin: side,
++    gap: columns > 1 ? whole((width - 2 * side - columns * cover) / (columns - 1)) : 0,
++  };
++};
++
++// A cover is 28 wide for 41 high. Under it: the title, two lines of it on a phone, the progress, and
++// the space around them.
++const COVER_RATIO = 41 / 28;
++const textHeight = (width: number, compact: boolean) => (compact ? 20 : width >= 640 ? 47 : 63);
++
++/** Columns for a page of `available` px: as many as the shelf's own, one more of
++ * compact ones, or the first number above it whose rows
++ * fill the page without smaller covers or much space between them. */
++export const pageColumns = (width: number, available: number, own: number, compact = false) => {
++  const text = textHeight(width, compact);
++  const least = compact ? own + 1 : own;
++  let best = { columns: least, area: 0 };
++  for (let columns = least; columns < least + 3; columns++) {
++    const cover = placeCovers(width, columns).width * COVER_RATIO;
++    const fit = fitRows({ height: cover + text, cover }, available);
++    if (fit.coverScale >= SAME_COVER_SCALE && fit.pitch - fit.height <= MAX_ROW_SPACE)
++      return columns;
++    const area = columns * fit.perPage * (cover * fit.coverScale) ** 2;
++    if (area > best.area) best = { columns, area };
++  }
++  return best.columns;
++};
++
++/** How many whole rows a page of `available` px holds. */
++export const fitRows = ({ height, cover = 0 }: RowSize, available: number): RowFit => {
++  const perPage = Math.floor((available + 0.5) / height);
++  const natural = {
++    perPage: Math.max(1, perPage),
++    height,
++    pitch: perPage ? Math.max(height, available / perPage) : height,
++    coverScale: 1,
++  };
++  const pitch = available / (perPage + 1);
++  const coverScale = cover ? (pitch - (height - cover)) / cover : 0;
++  if (perPage && natural.pitch - height <= MAX_ROW_SPACE && coverScale < SAME_COVER_SCALE)
++    return natural;
++  // A cover taller than the page has to fit it all the same.
++  if (coverScale < (perPage ? MIN_COVER_SCALE : 0.1)) return natural;
++  return { perPage: perPage + 1, height: pitch, pitch, coverScale };
++};
++
++/** What the name of a group adds to a row, where the row's books have no text under them. */
++export const groupNameOf = (row: StreamRow, { groupName = 0 }: RowSize) =>
++  row.items?.some((item) => 'books' in item) ? groupName : 0;
++
++const slots = (row: StreamRow) => (row.type === 'items' ? row.items!.length : 1);
++
++/** Deals the rows out to pages of `available` px. A heading stays with its first row. */
++export const dealPages = (
++  rows: StreamRow[],
++  available: number,
++  fitOf: (row: StreamRow) => RowFit,
++  heightOf: (row: StreamRow) => number,
++  sizeOf?: (row: StreamRow) => RowSize,
++): BookshelfPage[] => {
++  const pages: BookshelfPage[] = [];
++  let page: StreamRow[] = [];
++  let used = 0;
++  let names = 0;
++  let start = 0;
++  let place = 0;
++  let heads: StreamRow[] = [];
++  const nameOf = (row: StreamRow) =>
++    sizeOf && row.type === 'items' ? groupNameOf(row, sizeOf(row)) : 0;
++  // How much shorter the covers of a row may get.
++  const spareOf = (row: StreamRow) =>
++    sizeOf && row.type === 'items'
++      ? (sizeOf(row).cover ?? 0) * Math.max(0, fitOf(row).coverScale - MIN_COVER_SCALE)
++      : 0;
++  const close = () => {
++    const books = page.filter((row) => row.type === 'items');
++    const fit = books[0] && fitOf(books[0]);
++    const space = fit
++      ? Math.max(0, Math.min((available - used - names) / books.length, fit.pitch - fit.height))
++      : 0;
++    const given = Math.max(0, (used + names - available) / books.length);
++    pages.push({ rows: page, space, start, ...(names && given > 0.01 ? { given } : {}) });
++  };
++  for (const row of rows) {
++    if (row.type === 'heading' || row.type === 'divider') {
++      heads.push(row);
++      continue;
++    }
++    const height = row.type === 'items' ? fitOf(row).height : heightOf(row);
++    const total = heads.reduce((sum, head) => sum + heightOf(head), height);
++    const name = nameOf(row);
++    // The names of groups may take of the space between the rows, and then of the covers.
++    const spare = name || names ? [...page, row].reduce((sum, each) => sum + spareOf(each), 0) : 0;
++    if (
++      page.length &&
++      (used + total > available + 0.5 || used + total + names + name > available + spare + 0.5)
++    ) {
++      close();
++      page = [];
++      used = 0;
++      names = 0;
++      start = place;
++      // a line between two shelves, one of them on the page before
++      heads = heads.filter((head) => head.type !== 'divider');
++    }
++    for (const each of [...heads, row]) {
++      page.push(each);
++      used += each === row ? height : heightOf(each);
++    }
++    names += name;
++    heads = [];
++    place += slots(row);
++  }
++  if (page.length || !pages.length) close();
++  return pages;
++};
++
++export const pageAt = (pages: BookshelfPage[], place: number) => {
++  let index = 0;
++  while (index + 1 < pages.length && pages[index + 1]!.start <= place) index++;
++  return index;
++};
++
++export interface PagePosition {
++  from: number;
++  to: number;
++  total: number;
++  kind: 'books' | 'groups' | 'both';
++}
++
++/** Which of the shelf's books and groups a page shows; none on a page without rows of them. */
++export const positionOf = (pages: BookshelfPage[], index: number): PagePosition | undefined => {
++  const itemsOf = (page: BookshelfPage): (Book | BooksGroup)[] =>
++    page.rows.flatMap((row) => (row.type === 'items' ? row.items! : []));
++  const counts = pages.map((page) => itemsOf(page).length);
++  if (!counts[index]) return;
++  const before = counts.slice(0, index).reduce((sum, count) => sum + count, 0);
++  const all = pages.flatMap(itemsOf);
++  const groups = all.filter((item) => 'books' in item).length;
++  return {
++    from: before + 1,
++    to: before + counts[index]!,
++    total: all.length,
++    kind: !groups ? 'books' : groups === all.length ? 'groups' : 'both',
++  };
++};
 diff --git a/apps/readest-app/src/app/library/utils/libraryUtils.ts b/apps/readest-app/src/app/library/utils/libraryUtils.ts
 index 0d707b1..3b66cea 100644
 --- a/apps/readest-app/src/app/library/utils/libraryUtils.ts
@@ -171,42 +1826,19 @@ index 0d707b1..3b66cea 100644
    }
  };
  
-diff --git a/apps/readest-app/src/app/reader/components/ReaderContent.tsx b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
-index 5c04c63..bb34958 100644
---- a/apps/readest-app/src/app/reader/components/ReaderContent.tsx
-+++ b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
-@@ -21,6 +21,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
- import { UnlistenFn } from '@tauri-apps/api/event';
- import { hasUnsent, sendUnsent } from '@/services/unsentSync';
- import { managesWifi, wakeWifi } from '@/services/wifi';
-+import { doneWithKeptScreen, showKeptScreen } from '@/utils/keptScreen';
- import { tauriHandleClose, tauriHandleOnCloseWindow } from '@/utils/window';
- import { isTauriAppPlatform } from '@/services/environment';
- import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
-@@ -312,6 +313,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
-     } catch (error) {
-       console.error('Failed to save on closing:', error);
-       if (windowGoneRef.current) return;
-+      doneWithKeptScreen();
-       retrySaveRef.current ??= appService?.ask(
-         _('Your latest changes could not be saved. Try again before closing?'),
-       );
-@@ -505,6 +507,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
-         }
-         await getCurrentWindow().close();
-       } else {
-+        showKeptScreen();
-         await leaveToLibrary(async () => {
-           await closeBooks(true);
-           navigateBackToLibrary();
-@@ -527,6 +530,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
-     };
-     await runNotebookTransition([bookKey], async () => {
-       const isLastBook = bookKeys.every((key) => key === bookKey);
-+      if (isLastBook) showKeptScreen();
-       // Without windows, closing the last book always returns to the library.
-       if (isLastBook && !appService?.hasWindow) {
-         await leaveToLibrary(async () => {
+diff --git a/apps/readest-app/src/app/reader/components/sidebar/BookCard.tsx b/apps/readest-app/src/app/reader/components/sidebar/BookCard.tsx
+index 59f0cdc..a6c0aad 100644
+--- a/apps/readest-app/src/app/reader/components/sidebar/BookCard.tsx
++++ b/apps/readest-app/src/app/reader/components/sidebar/BookCard.tsx
+@@ -28,7 +28,7 @@ const BookCard = ({ book }: { book: Book }) => {
+         aria-label={_('View Book Cover')}
+         className={clsx(
+           'me-4 aspect-[28/41] max-h-16 w-[15%] max-w-12 overflow-hidden rounded-xs shadow-md',
+-          isDarkMode ? 'mix-blend-screen' : 'mix-blend-multiply',
++          isDarkMode ? 'mix-blend-screen' : 'not-eink:mix-blend-multiply',
+         )}
+         onClick={openCoverViewer}
+       >
 diff --git a/apps/readest-app/src/components/AboutWindow.tsx b/apps/readest-app/src/components/AboutWindow.tsx
 index 0927cad..163898a 100644
 --- a/apps/readest-app/src/components/AboutWindow.tsx
@@ -251,6 +1883,125 @@ index 0927cad..163898a 100644
                </button>
              </div>
              <div className='my-1 h-5'>
+diff --git a/apps/readest-app/src/components/settings/ControlPanel.tsx b/apps/readest-app/src/components/settings/ControlPanel.tsx
+index 9ee7742..1a629c6 100644
+--- a/apps/readest-app/src/components/settings/ControlPanel.tsx
++++ b/apps/readest-app/src/components/settings/ControlPanel.tsx
+@@ -192,9 +192,7 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
+     }
+   };
+   const [reverseWheelPaging, setReverseWheelPaging] = useState(settings.reverseWheelPaging);
+-  const [hideBookshelfPageButtons, setHideBookshelfPageButtons] = useState(
+-    settings.hideBookshelfPageButtons,
+-  );
++  const [hideBookshelfPager, setHideBookshelfPager] = useState(settings.hideBookshelfPager);
+   const [allowScript, setAllowScript] = useState(viewSettings.allowScript);
+   const [isAutoCheckUpdates, setIsAutoCheckUpdates] = useState(settings.autoCheckUpdates);
+   const [isNightlyChannel, setIsNightlyChannel] = useState(settings.updateChannel === 'nightly');
+@@ -505,10 +503,10 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
+   }, [reverseWheelPaging]);
+ 
+   useEffect(() => {
+-    if (hideBookshelfPageButtons === settings.hideBookshelfPageButtons) return;
+-    saveSysSettings(envConfig, 'hideBookshelfPageButtons', hideBookshelfPageButtons);
++    if (hideBookshelfPager === settings.hideBookshelfPager) return;
++    saveSysSettings(envConfig, 'hideBookshelfPager', hideBookshelfPager);
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+-  }, [hideBookshelfPageButtons]);
++  }, [hideBookshelfPager]);
+ 
+   useEffect(() => {
+     if (viewSettings.allowScript === allowScript) return;
+@@ -854,11 +852,11 @@ const ControlPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterRes
+         />
+         <SettingsSwitchRow
+           label={_('Hide Bookshelf Buttons')}
+-          description={_('Previous and Next in the library')}
+-          checked={hideBookshelfPageButtons}
++          description={_('Previous, Next and the page number in the library')}
++          checked={hideBookshelfPager}
+           // The library follows the global E-Ink setting, not this book's.
+           disabled={!settings.globalViewSettings?.isEink}
+-          onChange={() => setHideBookshelfPageButtons(!hideBookshelfPageButtons)}
++          onChange={() => setHideBookshelfPager(!hideBookshelfPager)}
+           data-setting-id='settings.control.hideBookshelfPageButtons'
+         />
+         {appService?.hasOrientationLock && (
+diff --git a/apps/readest-app/src/components/settings/KeyboardShortcutsSettings.tsx b/apps/readest-app/src/components/settings/KeyboardShortcutsSettings.tsx
+index 1ca8b8f..2e526ea 100644
+--- a/apps/readest-app/src/components/settings/KeyboardShortcutsSettings.tsx
++++ b/apps/readest-app/src/components/settings/KeyboardShortcutsSettings.tsx
+@@ -11,6 +11,7 @@ import {
+   resetShortcutBinding,
+   saveShortcuts,
+   SHORTCUT_SECTIONS,
++  isShortcutOffered,
+   ShortcutAction,
+   ShortcutConfig,
+ } from '@/helpers/shortcuts';
+@@ -236,7 +237,7 @@ const KeyboardShortcutsSettings: React.FC<KeyboardShortcutsSettingsProps> = ({ o
+       <div className='space-y-6 pb-4'>
+         {SHORTCUT_SECTIONS.map((section) => {
+           const actions = (Object.keys(shortcuts) as ShortcutAction[]).filter(
+-            (action) => shortcuts[action].section === section,
++            (action) => shortcuts[action].section === section && isShortcutOffered(action),
+           );
+           if (actions.length === 0) return null;
+           return (
+diff --git a/apps/readest-app/src/hooks/useEinkMode.ts b/apps/readest-app/src/hooks/useEinkMode.ts
+index c95f3de..2c78d97 100644
+--- a/apps/readest-app/src/hooks/useEinkMode.ts
++++ b/apps/readest-app/src/hooks/useEinkMode.ts
+@@ -1,4 +1,5 @@
+ import { useCallback } from 'react';
++import { setSwipePaging } from '@/utils/swipePaging';
+ 
+ export const useEinkMode = () => {
+   const applyEinkMode = useCallback((isEink: boolean) => {
+@@ -8,6 +9,7 @@ export const useEinkMode = () => {
+       document.body.classList.remove('no-transitions');
+     }
+     document.documentElement.setAttribute('data-eink', isEink.toString());
++    setSwipePaging(isEink);
+   }, []);
+ 
+   return { applyEinkMode };
+diff --git a/apps/readest-app/src/hooks/usePullToRefresh.ts b/apps/readest-app/src/hooks/usePullToRefresh.ts
+index 6e1a447..3f86ba3 100644
+--- a/apps/readest-app/src/hooks/usePullToRefresh.ts
++++ b/apps/readest-app/src/hooks/usePullToRefresh.ts
+@@ -50,8 +50,10 @@ export const usePullToRefresh = (
+     function handleTouchStart(startEvent: TouchEvent) {
+       if (el.closest('[data-dragging="true"]')) return;
+ 
+-      const atTop = el.scrollTop <= 0;
+-      const atBottom = el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
++      // Of a shelf in pages, only the first one has a top to pull, and none an end.
++      const paged = el.dataset['paged'];
++      const atTop = paged === undefined ? el.scrollTop <= 0 : paged === '0';
++      const atBottom = paged === undefined && el.scrollTop >= el.scrollHeight - el.clientHeight - 1;
+       if (!atTop && !atBottom) return;
+       const canBottomBounce = atBottom && !nativeBounce;
+       let bottomPull = false;
+diff --git a/apps/readest-app/src/hooks/useShortcuts.ts b/apps/readest-app/src/hooks/useShortcuts.ts
+index 5e406d3..ee03dbc 100644
+--- a/apps/readest-app/src/hooks/useShortcuts.ts
++++ b/apps/readest-app/src/hooks/useShortcuts.ts
+@@ -1,5 +1,5 @@
+ import { useEffect, useState } from 'react';
+-import { loadShortcuts, ShortcutConfig } from '../helpers/shortcuts';
++import { isShortcutOffered, loadShortcuts, ShortcutConfig } from '../helpers/shortcuts';
+ import { matchesShortcut, ShortcutEventLike } from '../utils/shortcutKeys';
+ import { eventDispatcher } from '@/utils/event';
+ 
+@@ -61,6 +61,7 @@ const useShortcuts = (
+     for (const [actionName, actionHandler] of Object.entries(actions)) {
+       const shortcutKey = actionName as keyof ShortcutConfig;
+       if (allowedActions && !allowedActions.has(shortcutKey)) continue;
++      if (!isShortcutOffered(shortcutKey)) continue;
+       const handler = actionHandler as KeyActionHandlers[keyof ShortcutConfig];
+       const shortcutEntry = shortcuts[shortcutKey as keyof ShortcutConfig];
+       // console.log('Checking action:', shortcutKey);
 diff --git a/apps/readest-app/src/utils/keepUnchanged.ts b/apps/readest-app/src/utils/keepUnchanged.ts
 new file mode 100644
 index 0000000..6f2da85
@@ -297,3 +2048,262 @@ index 0000000..8afbe3a
 +export const showKeptScreen = () => window.__BLITZ_SCREEN?.('show');
 +/** The page itself is worth seeing again. */
 +export const doneWithKeptScreen = () => window.__BLITZ_SCREEN?.('done');
+diff --git a/apps/readest-app/src/utils/rowPaging.ts b/apps/readest-app/src/utils/rowPaging.ts
+new file mode 100644
+index 0000000..e23726d
+--- /dev/null
++++ b/apps/readest-app/src/utils/rowPaging.ts
+@@ -0,0 +1,50 @@
++/** Turns a shelf of `data-page-row` rows one page, by whole rows. */
++export const turnRowPage = (scroller: Element, direction: number) => {
++  const viewport = scroller.getBoundingClientRect();
++  const top = scroller.scrollTop;
++  const height = scroller.clientHeight;
++  const anchors: { top: number; bottom: number }[] = [];
++  let headingTop: number | undefined;
++  for (const row of scroller.querySelectorAll<HTMLElement>('[data-page-row]')) {
++    const bounds = row.getBoundingClientRect();
++    const rowTop = bounds.top - viewport.top + top;
++    if (row.dataset['pageRow'] === 'heading' || row.dataset['pageRow'] === 'divider') {
++      headingTop ??= rowTop;
++    } else {
++      anchors.push({ top: headingTop ?? rowTop, bottom: bounds.bottom - viewport.top + top });
++      headingTop = undefined;
++    }
++  }
++  // Repeat a partly visible row on the next page. Group headings/dividers
++  // with their first row rather than leaving a heading alone at the bottom.
++  // A single oversized row (for example a large-cover carousel) still needs
++  // to be traversable. Never skip its middle or get stuck on its heading.
++  let next: number;
++  if (direction > 0) {
++    const cut = anchors.filter((row) => row.bottom > top + height + 1);
++    // Beside a masonry tile taller than the page, start at the next tile it
++    // cut off, so that one shows in full.
++    next =
++      cut[0] && cut[0].top > top + 1
++        ? cut[0].top
++        : Math.min(cut.find((row) => row.top > top + 1)?.top ?? Infinity, top + height);
++  } else {
++    const target = anchors.find((row) => row.top >= top - height - 1 && row.top < top - 1);
++    // Masonry tiles sit beside each other, so starting at the first one can
++    // cut off another at the bottom that the top of this page cut off too.
++    // End the page low enough to show that one in full. Grid rows never
++    // sit side by side, so grids page as before.
++    const beside = (row: (typeof anchors)[number]) =>
++      anchors.some(
++        (other) => other !== row && other.top < row.bottom - 1 && other.bottom > row.top + 1,
++      );
++    const cutAbove = anchors.filter(
++      (row) =>
++        row.top < top - 1 && row.bottom > top + 1 && row.bottom - row.top <= height && beside(row),
++    );
++    next = target
++      ? Math.max(target.top, ...cutAbove.map((row) => row.bottom - height))
++      : top - height;
++  }
++  scroller.scrollTo({ top: Math.max(0, next), behavior: 'instant' });
++};
+diff --git a/apps/readest-app/src/utils/swipePaging.ts b/apps/readest-app/src/utils/swipePaging.ts
+new file mode 100644
+index 0000000..f505571
+--- /dev/null
++++ b/apps/readest-app/src/utils/swipePaging.ts
+@@ -0,0 +1,161 @@
++import { turnRowPage } from '@/utils/rowPaging';
++
++// Less than the 8px a finger moves on Android before it scrolls: once it does, nothing stops it.
++const SWIPE_PX = 7;
++// Of a text taller than half a page, what a page repeats from the one before: more than a line.
++const TEXT_OVERLAP_PX = 32;
++
++/** Sent to an element with `data-paged`, which turns its pages itself: 1 on, -1 back. */
++export const TURN_PAGE_EVENT = 'turnpage';
++
++let swipe: { x: number; y: number; target: Element; scroller?: Element } | null;
++
++const isRoot = (el: Element) => el === document.scrollingElement;
++
++/** The scroller a finger on `target` would scroll `direction` (1: on, -1: back), as browsers pick it. */
++const findScroller = (target: Element, direction: number) => {
++  for (let el: Element | null = target; el; el = el.parentElement) {
++    // At its first page a pull is left to refresh the library.
++    if (el instanceof HTMLElement && el.dataset['paged'] !== undefined) {
++      return direction > 0 || el.dataset['paged'] !== '0' ? el : undefined;
++    }
++    const style = getComputedStyle(el);
++    if (/^(none|pan-x)$/.test(style.touchAction)) return;
++    if (isRoot(el) ? style.overflowY !== 'hidden' : /auto|scroll/.test(style.overflowY)) {
++      const left = direction > 0 ? el.scrollHeight - el.clientHeight - el.scrollTop : el.scrollTop;
++      if (left > 1) return el;
++      if (/contain|none/.test(style.overscrollBehaviorY)) return;
++    }
++    if (style.position === 'fixed') return;
++  }
++  return;
++};
++
++/** The part of a scroller that shows, free of its sticky header and footer, in the window. */
++const getPage = (scroller: Element) => {
++  const { top, left } = isRoot(scroller) ? { top: 0, left: 0 } : scroller.getBoundingClientRect();
++  let start = top + scroller.clientTop;
++  let end = Math.min(start + scroller.clientHeight, window.innerHeight);
++  start = Math.max(start, 0);
++  let panel: Element | null = scroller;
++  while (getComputedStyle(panel).position !== 'fixed') {
++    panel = panel.parentElement;
++    if (!panel || isRoot(panel)) break;
++    if (getComputedStyle(panel).overflowY === 'visible') continue;
++    const box = panel.getBoundingClientRect();
++    start = Math.max(start, box.top);
++    end = Math.min(end, box.bottom);
++  }
++  const x = left + scroller.clientLeft + scroller.clientWidth / 2;
++  const stickyAt = (y: number) => {
++    let el = document.elementFromPoint(x, y);
++    while (el && el !== scroller && getComputedStyle(el).position !== 'sticky') {
++      el = el.parentElement;
++    }
++    return el === scroller ? undefined : el?.getBoundingClientRect();
++  };
++  return { top: stickyAt(start + 1)?.bottom ?? start, bottom: stickyAt(end - 1)?.top ?? end };
++};
++
++/** The row, no taller than `limit`, or else the lines of text, that the edge of a page at `y` cuts. */
++const getCutRow = (el: Element, y: number, limit: number): { top: number; bottom: number } => {
++  for (const child of el.children) {
++    const box = child.getBoundingClientRect();
++    if (box.top < y - 1 && box.bottom > y + 1) {
++      return box.height <= limit ? box : getCutRow(child, y, limit);
++    }
++  }
++  const hasText = Array.from(el.childNodes).some(
++    (node) => node.nodeType === Node.TEXT_NODE && node.nodeValue?.trim(),
++  );
++  const overlap = hasText ? Math.min(TEXT_OVERLAP_PX, limit) : 0;
++  return { top: y - overlap, bottom: y + overlap };
++};
++
++/** Turns a scroller one page. The row its edge cut is whole on the next page. */
++const turnPage = (scroller: Element, direction: number) => {
++  if (scroller instanceof HTMLElement && scroller.dataset['paged'] !== undefined) {
++    scroller.dispatchEvent(new CustomEvent(TURN_PAGE_EVENT, { detail: direction }));
++    return;
++  }
++  if (scroller.querySelector('[data-page-row]')) {
++    turnRowPage(scroller, direction);
++    return;
++  }
++  // Virtuoso's rows overflow a wrapper as tall as the scroller.
++  const rows = scroller.querySelector(':scope > [data-viewport-type="element"]') ?? scroller;
++  const page = getPage(scroller);
++  const limit = (page.bottom - page.top) / 2;
++  const scrollBy = (top: number) => scroller.scrollBy({ top, behavior: 'instant' });
++  if (direction < 0) {
++    scrollBy(getCutRow(rows, page.top, limit).bottom - page.bottom);
++    return;
++  }
++  const { top } = getCutRow(rows, page.bottom, limit);
++  const start = scroller.scrollTop;
++  scrollBy(top - page.top);
++  // A header may stick only now, over that row.
++  scrollBy(Math.min(0, top - (scroller.scrollTop - start) - getPage(scroller).top));
++};
++
++const handleStart = (event: TouchEvent) => {
++  const { touches, target } = event;
++  swipe =
++    touches.length === 1 && target instanceof Element
++      ? { x: touches[0]!.clientX, y: touches[0]!.clientY, target }
++      : null;
++};
++
++const handleMove = (event: TouchEvent) => {
++  if (!swipe) return;
++  if (!swipe.scroller) {
++    const dx = event.touches[0]!.clientX - swipe.x;
++    const dy = event.touches[0]!.clientY - swipe.y;
++    if (Math.hypot(dx, dy) < SWIPE_PX) return;
++    const isSwipe = !event.defaultPrevented && Math.abs(dy) > Math.abs(dx);
++    swipe.scroller = isSwipe ? findScroller(swipe.target, -dy) : undefined;
++    if (!swipe.scroller) {
++      swipe = null;
++      return;
++    }
++  }
++  if (event.cancelable) event.preventDefault();
++};
++
++const handleEnd = (event: TouchEvent) => {
++  if (swipe?.scroller) {
++    // Lite clicks where a finger lifts that scrolled nothing.
++    event.preventDefault();
++    const dy = event.changedTouches[0]!.clientY - swipe.y;
++    if (Math.abs(dy) >= SWIPE_PX) turnPage(swipe.scroller, -Math.sign(dy));
++  }
++  swipe = null;
++};
++
++const handleCancel = () => {
++  swipe = null;
++};
++
++/**
++ * Whether a swipe turns the page of what it would scroll, for e-ink: such a screen is too slow to
++ * follow a finger, and smears. Only the app's own pages and panels: a book's page is a document of
++ * its own.
++ */
++export const setSwipePaging = (isOn: boolean) => {
++  if (!isOn) {
++    window.removeEventListener('touchstart', handleStart, true);
++    window.removeEventListener('touchmove', handleMove);
++    window.removeEventListener('touchend', handleEnd, true);
++    window.removeEventListener('touchcancel', handleCancel, true);
++    window.removeEventListener('contextmenu', handleCancel, true);
++    return;
++  }
++  // A page that keeps its touches to itself stops them on their way up. What takes over a move
++  // (a drag) has cancelled it by then.
++  window.addEventListener('touchstart', handleStart, { capture: true, passive: true });
++  window.addEventListener('touchmove', handleMove, { passive: false });
++  window.addEventListener('touchend', handleEnd, { capture: true, passive: false });
++  window.addEventListener('touchcancel', handleCancel, true);
++  // a long press, whose drag selects text
++  window.addEventListener('contextmenu', handleCancel, true);
++};
+diff --git a/apps/readest-app/src/app/reader/components/ReaderContent.tsx b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+index 5c04c63..bb34958 100644
+--- a/apps/readest-app/src/app/reader/components/ReaderContent.tsx
++++ b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+@@ -21,6 +21,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
+ import { UnlistenFn } from '@tauri-apps/api/event';
+ import { hasUnsent, sendUnsent } from '@/services/unsentSync';
+ import { managesWifi, wakeWifi } from '@/services/wifi';
++import { doneWithKeptScreen, showKeptScreen } from '@/utils/keptScreen';
+ import { tauriHandleClose, tauriHandleOnCloseWindow } from '@/utils/window';
+ import { isTauriAppPlatform } from '@/services/environment';
+ import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
+@@ -312,6 +313,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     } catch (error) {
+       console.error('Failed to save on closing:', error);
+       if (windowGoneRef.current) return;
++      doneWithKeptScreen();
+       retrySaveRef.current ??= appService?.ask(
+         _('Your latest changes could not be saved. Try again before closing?'),
+       );
+@@ -505,6 +507,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+         }
+         await getCurrentWindow().close();
+       } else {
++        showKeptScreen();
+         await leaveToLibrary(async () => {
+           await closeBooks(true);
+           navigateBackToLibrary();
+@@ -527,6 +530,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     };
+     await runNotebookTransition([bookKey], async () => {
+       const isLastBook = bookKeys.every((key) => key === bookKey);
++      if (isLastBook) showKeptScreen();
+       // Without windows, closing the last book always returns to the library.
+       if (isLastBook && !appService?.hasWindow) {
+         await leaveToLibrary(async () => {

@@ -25,6 +25,18 @@ class Starting(unittest.TestCase):
         self.assertLessEqual(size[-1], size[1], 'temporary files pile up'); self.assertEqual(glob.glob('/dev/shm/qtfb_*' ) and [p for p in glob.glob('/dev/shm/qtfb_*') if p == a.path], [])
 
 class Closing(unittest.TestCase):
+    def wiped(self, a, end):
+        """Ends the app; what it showed must be off the e-ink before its window goes: white, a full refresh, and time for both."""
+        a.settle(need=3, quiet=3); self.assertGreater((a.shot() < 255).mean(), .01); end(); code = a.app.wait(8); t = time.time(); time.sleep(.2)
+        self.assertEqual([m[0::2] for m in a.messages], [(6, True)]); _, asked, _ = a.messages[0]
+        self.assertGreater(asked - a.updates[-1][0], .3, 'the refresh comes before the white does'); self.assertGreater(t - asked, 1, 'the window goes before the refresh is done'); return code
+
+    def test_nothing_stays_on_the_screen(self):
+        with S.AppLoad(F.fresh('16', 'wiped')) as a: self.assertEqual(self.wiped(a, lambda: a.tap(*S.place((1564, 44), (890, 58), (1348, 44)))), 0)
+
+    def test_nothing_stays_on_the_screen_after_a_crash(self):
+        with S.AppLoad(F.fresh('16', 'wiped-crash')) as a: self.assertNotEqual(self.wiped(a, lambda: os.kill(a.app.pid, signal.SIGSEGV)), 0)
+
     def test_the_x_button(self):
         with S.AppLoad(F.moby('x')) as a:
             a.settle(need=3, quiet=3); a.tap(*S.place((1564, 44), (890, 58), (1348, 44))); self.assertEqual(a.app.wait(8), 0)

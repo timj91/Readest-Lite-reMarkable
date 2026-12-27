@@ -22,11 +22,15 @@ The app is one self-contained program. It installs no libraries and changes no s
 
 **Touch, pen, and buttons.** Touches are ignored while the pen is in use. Taps in the strip where AppLoad's bar is pulled down don't turn the page.
 
+**Leaving.** Before the window closes, the app fills it with white and asks AppLoad for a full refresh. AppLoad's close button takes the window away first, so the app does the same when AppLoad's bar is pulled down. The page comes back when the bar is gone, or at a touch.
+
 **Wi-Fi** (`wifi.rs`). The app asks NetworkManager, the tablet's own network service, to turn Wi-Fi on for a sync, and off again if it was off. A separate watcher turns it off if the app is killed. A change made by the user or the tablet in the meantime takes priority.
 
 **Offline changes** (`unsentSync.ts`). Changes that couldn't be sent are recorded and go with the next sync, including those for books that have been closed.
 
-**E-ink.** Highlights use stronger colors on color e-ink. Settings uses the full height of the screen, and its scrollbar stays visible. Messages wrap instead of being cut off.
+**E-ink.** Highlights use stronger colors on color e-ink. Settings uses the full height of the screen, and its scrollbar stays visible. Messages wrap instead of being cut off. Lists don't glide after a flick, and the library is shown in pages.
+
+**Audio.** The start script sets `READEST_LITE_NO_AUDIO`, and Readest then hides its controls for audio and Read Aloud. Their code is unchanged.
 
 ## Patches
 
@@ -34,10 +38,11 @@ The changes are in [`patches/`](../patches), on top of one fixed version of Read
 
 | Patch | Contents |
 | --- | --- |
-| `01-tablet.patch` | AppLoad window, touch, pen, Wi-Fi, scrolling, and the kept picture of the library (Rust, JavaScript) |
+| `01-tablet.patch` | AppLoad window, touch, pen, Wi-Fi, scrolling, drop-down lists, fonts, and the kept picture of the library (Rust, JavaScript) |
 | `02-sync.patch` | Sync for a tablet that is mostly offline (TypeScript) |
-| `03-eink.patch` | Colors, messages, and scrollbars on e-ink (TypeScript) |
-| `04-library.patch` | A faster return to the library, which shows as it was while the new one is built, and the version in the About window (TypeScript) |
+| `03-eink.patch` | Colors, messages, scrollbars, spacing, font lists, the error page, and highlights across pages (TypeScript) |
+| `04-library.patch` | The library in pages, Compact, a faster return to it, and the version in the About window (TypeScript) |
+| `05-no-audio.patch` | Hides the controls for audio and Read Aloud (TypeScript) |
 
 All other code is Readest's, unchanged.
 

@@ -12,6 +12,17 @@ scp -O "Book.epub" root@10.11.99.1:/home/root/readest-lite/Import/
 
 **A whole library.** On a Mac with a standard Readest installation, see [Copy a library from a Mac](library.md).
 
+## Library
+
+While **E-Ink Mode** is on, the library shows pages. Swipe, or tap the buttons in the bar at the bottom, to turn a page. The bar shows the page and the number of books. With **E-Ink Mode** off (Settings, Behavior), the library scrolls.
+
+The menu with the three dots has the display modes:
+
+| Mode | Books on a page, with automatic columns |
+| --- | --- |
+| Grid | Move: 12. Paper Pro: 24 |
+| Compact | Move: 16. Paper Pro: 42. No titles, and the reading progress is in a bar below each cover. Only with **E-Ink Mode** on |
+
 ## Reading
 
 | Action | Gesture |
@@ -19,6 +30,7 @@ scp -O "Book.epub" root@10.11.99.1:/home/root/readest-lite/Import/
 | Turn the page | Tap or swipe |
 | Show the menus | Tap the top edge |
 | Highlight | Hold and drag with a finger or the pen, then tap a color |
+| Carry a highlight on to the next page | Drag its handle into the bottom right corner, wait for the page to turn, and keep dragging. The top left corner goes back a page |
 | Return to the library | Move: tap the X. Paper Pro: tap the library button at the top left |
 | Clear ghosting | Touch the screen with five fingers |
 
@@ -28,6 +40,14 @@ scp -O "Book.epub" root@10.11.99.1:/home/root/readest-lite/Import/
 | --- | --- | --- |
 | Move | 20 | 220 |
 | Paper Pro | 36 | 420 |
+
+## Fonts
+
+| Kind | Included |
+| --- | --- |
+| Serif | Noto Serif, EB Garamond, Libron, Sourcerer |
+| Sans-serif | Noto Sans, Open Sans, Roboto |
+| Monospace | Noto Sans Mono |
 
 ## Custom fonts
 

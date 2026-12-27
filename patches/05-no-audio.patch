@@ -1,0 +1,1023 @@
+diff --git a/apps/readest-app/src/__tests__/utils/deviceAudio.test.ts b/apps/readest-app/src/__tests__/utils/deviceAudio.test.ts
+new file mode 100644
+index 0000000..3943594
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/utils/deviceAudio.test.ts
+@@ -0,0 +1,72 @@
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { CommandRegistryOptions } from '@/services/commandRegistry';
++
++vi.mock('@/utils/supabase', () => ({ supabase: {} }));
++
++/** What a port without sound (`__READEST_NO_AUDIO`) leaves out, and what it leaves as it was. */
++const load = async () => ({
++  toolbar: await import('@/utils/annotationToolbar'),
++  tools: await import('@/app/reader/components/annotator/AnnotationTools'),
++  shortcuts: await import('@/helpers/shortcuts'),
++  registry: await import('@/services/commandRegistry'),
++  fields: await import('@/services/bookshelves/fields'),
++  constants: await import('@/services/constants'),
++});
++
++const commands = (registry: Awaited<ReturnType<typeof load>>['registry']) =>
++  registry
++    .buildCommandRegistry({
++      _: (s: string) => s,
++      openSettingsPanel: () => {},
++      isDesktop: true,
++    } as unknown as CommandRegistryOptions)
++    .map((c) => c.id);
++
++describe('a device with no sound', () => {
++  beforeEach(() => vi.resetModules());
++  afterEach(() => {
++    delete window.__READEST_NO_AUDIO;
++  });
++
++  it('offers reading aloud and audiobooks where there is sound', async () => {
++    const { toolbar, tools, shortcuts, registry, fields, constants } = await load();
++    expect(toolbar.getToolbarToolTypes(undefined, false)).toContain('tts');
++    expect(tools.getOfferedQuickActions().map((b) => b.type)).toContain('tts');
++    expect(shortcuts.isShortcutOffered('onToggleTTS')).toBe(true);
++    expect(commands(registry)).toContain('settings.tts.voices');
++    expect(fields.discoverBookshelfFields([]).map((f) => f.id)).toContain('audio');
++    expect(constants.SUPPORTED_BOOK_EXTS).toContain('m4b');
++  });
++
++  it('leaves them out without it', async () => {
++    window.__READEST_NO_AUDIO = true;
++    const { toolbar, tools, shortcuts, registry, fields, constants } = await load();
++    expect(toolbar.getToolbarToolTypes(['copy', 'tts', 'highlight'], false)).toEqual([
++      'copy',
++      'highlight',
++    ]);
++    expect(toolbar.getAvailableToolTypes(['copy'], false)).not.toContain('tts');
++    expect(tools.getOfferedQuickActions().map((b) => b.type)).not.toContain('tts');
++    const shown = shortcuts.getShortcutsForDisplay(false);
++    expect(shown.find((s) => s.section === 'Text to Speech')?.items).toEqual([]);
++    expect(shown.flatMap((s) => s.items.map((i) => i.description))).not.toContain(
++      'Read Aloud Selection',
++    );
++    expect(commands(registry).filter((id) => /tts/i.test(id))).toEqual([]);
++    expect(
++      fields
++        .discoverBookshelfFields([])
++        .map((f) => f.id)
++        .filter((id) => /audio|narration|duration|episodes|mediaType/.test(id)),
++    ).toEqual([]);
++    expect(constants.SUPPORTED_BOOK_EXTS).not.toContain('m4b');
++    expect(constants.SUPPORTED_BOOK_EXTS).toContain('epub');
++  });
++
++  it('still knows Speak is on a toolbar synced from another device', async () => {
++    window.__READEST_NO_AUDIO = true;
++    const { toolbar } = await load();
++    expect(toolbar.isSpeakOnToolbar(undefined)).toBe(true);
++    expect(toolbar.isSpeakOnToolbar(['copy'])).toBe(false);
++  });
++});
+diff --git a/apps/readest-app/src/app/library/components/BookItem.tsx b/apps/readest-app/src/app/library/components/BookItem.tsx
+index 12803df..198ee4e 100644
+--- a/apps/readest-app/src/app/library/components/BookItem.tsx
++++ b/apps/readest-app/src/app/library/components/BookItem.tsx
+@@ -27,6 +27,8 @@ import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
+ import { getBookTags, showsReadingProgress } from '../utils/libraryUtils';
+ import ReadingProgress from './ReadingProgress';
+ import BookCover from '@/components/BookCover';
++import { hasAudio } from '@/utils/deviceAudio';
++import CompactCover from './CompactCover';
+ 
+ interface BookItemProps {
+   book: Book;
+@@ -36,6 +38,8 @@ interface BookItemProps {
+   coverFit: LibraryCoverFitType;
+   skeuomorphicCovers?: boolean;
+   coverOnly?: boolean;
++  /** The cover with its progress attached, and no text. */
++  compact?: boolean;
+   isSelectMode: boolean;
+   bookSelected: boolean;
+   transferProgress: number | null;
+@@ -56,6 +60,7 @@ const BookItem: React.FC<BookItemProps> = ({
+   coverFit,
+   skeuomorphicCovers,
+   coverOnly = false,
++  compact = false,
+   isSelectMode,
+   bookSelected,
+   transferProgress,
+@@ -167,6 +172,103 @@ const BookItem: React.FC<BookItemProps> = ({
+   // instead of the duration/remaining-time label audiobooks get.
+   const episodeCountLabel = _('{{count}} episodes', { count: book.episodeCount ?? 0 });
+ 
++  const cover = (
++    <div
++      title={coverOnly || compact ? book.title : undefined}
++      className={clsx(
++        'bookitem-main flex justify-center overflow-hidden rounded-sm',
++        fitInCell && !compact ? 'absolute bottom-0 start-0' : 'relative',
++        !fitCoverInGrid && 'aspect-28/41',
++        compact && 'w-full',
++        fitInCell &&
++          !compact &&
++          (fitCoverInGrid && coverAspect! < CELL_ASPECT_RATIO ? 'h-full' : 'w-full'),
++        coverFit === 'crop' && 'shadow-md',
++        mode === 'grid' && 'items-end',
++        mode === 'list' && 'w-20 shrink-0 items-center',
++      )}
++      style={bookitemMainStyle}
++    >
++      <BookCover
++        mode={mode}
++        book={book}
++        // In the outline the box has the cover's proportions: filled, no seam shows beside it.
++        coverFit={compact ? 'crop' : coverFit}
++        showSpine={showSpine}
++        imageClassName={clsx('shadow-md', showSpine ? 'rounded-none' : 'rounded-sm')}
++        onAspectRatioChange={setCoverAspect}
++      />
++      {isTransferring && (
++        // E-ink cannot render a translucent wash — it dithers over the cover
++        // art — and has no shadows. A solid panel over the whole cover left
++        // it empty until the book had downloaded, so there the cover stays
++        // in view and only the progress sits on a small solid chip with a
++        // 1px base-content border. Elsewhere the chip makes no box at all.
++        <div
++          className='absolute inset-0 flex items-center justify-center bg-black/40 eink:bg-transparent'
++          role='progressbar'
++          aria-label={_('Downloading {{title}}', { title: book.title })}
++          aria-valuenow={isIndeterminate ? undefined : Math.round(transferProgress)}
++          aria-valuemin={0}
++          aria-valuemax={100}
++        >
++          <span className='eink-bordered contents eink:flex eink:rounded-sm eink:px-2 eink:py-1'>
++            {isIndeterminate ? (
++              <span className='loading loading-spinner loading-sm text-white eink:text-base-content' />
++            ) : (
++              <span className='eink:text-base-content text-sm font-semibold text-white not-eink:drop-shadow-xs'>
++                {Math.round(transferProgress)}%
++              </span>
++            )}
++          </span>
++        </div>
++      )}
++      {mode === 'grid' && !coverOnly && !isSelectMode && hasCloudAction && !isAbsEbook(book) && (
++        // On a phone the grid shows the cloud state as a badge on the cover
++        // instead of a button under the title. The button around it is the
++        // 44px target: it sits inside the cover, whose clip would cut a
++        // touch-target grown from the badge, and leaves half of a narrow
++        // cover to open the book. An Audiobookshelf ebook streams from its
++        // server, so it is never only on this device.
++        <button
++          aria-label={isCloudOnly ? _('Download Book') : _('Upload Book')}
++          title={isCloudOnly ? _('Only in the cloud') : _('Only on this device')}
++          className={clsx(
++            'absolute bottom-0 end-0 flex size-11 max-w-1/2 items-end justify-end p-1',
++            !compact && 'sm:hidden',
++          )}
++          onPointerDown={(e) => e.stopPropagation()}
++          onClick={handleCloudAction}
++        >
++          <span className='book-cloud-badge eink-bordered bg-base-100/90 text-base-content flex size-5 shrink-0 items-center justify-center rounded-full shadow-sm'>
++            {isCloudOnly ? (
++              <LiaCloudDownloadAltSolid className='size-3.5' />
++            ) : (
++              <LiaCloudUploadAltSolid className='size-3.5' />
++            )}
++          </span>
++        </button>
++      )}
++      {seriesIndex !== undefined && (
++        <span className='eink-bordered bg-base-100/90 text-base-content absolute end-1 top-1 max-w-[90%] truncate rounded-sm px-1 text-[10px] font-semibold leading-4 shadow-sm'>
++          #{seriesIndex}
++        </span>
++      )}
++      {bookSelected && (
++        <div className='absolute inset-0 bg-black opacity-30 transition-opacity duration-300'></div>
++      )}
++      {isSelectMode && (
++        <div className='absolute bottom-1 end-1'>
++          {bookSelected ? (
++            <MdCheckCircle className='fill-blue-500' />
++          ) : (
++            <MdCheckCircleOutline className='fill-gray-300 drop-shadow-xs' />
++          )}
++        </div>
++      )}
++    </div>
++  );
++
+   return (
+     <div
+       role='none'
+@@ -183,101 +285,23 @@ const BookItem: React.FC<BookItemProps> = ({
+       )}
+       onClick={(e) => e.stopPropagation()}
+     >
+-      {/* The fixed cell in Grid (Fit); no box of its own elsewhere. */}
+-      <div className={fitInCell ? 'relative aspect-28/41' : 'contents'}>
+-        <div
+-          title={coverOnly ? book.title : undefined}
+-          className={clsx(
+-            'bookitem-main flex justify-center overflow-hidden rounded-sm',
+-            fitInCell ? 'absolute bottom-0 start-0' : 'relative',
+-            !fitCoverInGrid && 'aspect-28/41',
+-            fitInCell && (fitCoverInGrid && coverAspect! < CELL_ASPECT_RATIO ? 'h-full' : 'w-full'),
+-            coverFit === 'crop' && 'shadow-md',
+-            mode === 'grid' && 'items-end',
+-            mode === 'list' && 'w-20 shrink-0 items-center',
+-          )}
+-          style={bookitemMainStyle}
++      {compact ? (
++        <CompactCover
++          book={book}
++          // A cover narrower than its cell keeps its proportions, and the bar its width.
++          style={
++            fitCoverInGrid && coverAspect! < CELL_ASPECT_RATIO
++              ? { width: `${(coverAspect! / CELL_ASPECT_RATIO) * 100}%` }
++              : undefined
++          }
+         >
+-          <BookCover
+-            mode={mode}
+-            book={book}
+-            coverFit={coverFit}
+-            showSpine={showSpine}
+-            imageClassName={clsx('shadow-md', showSpine ? 'rounded-none' : 'rounded-sm')}
+-            onAspectRatioChange={setCoverAspect}
+-          />
+-          {isTransferring && (
+-            // E-ink cannot render a translucent wash — it dithers over the cover
+-            // art — and has no shadows. A solid panel over the whole cover left
+-            // it empty until the book had downloaded, so there the cover stays
+-            // in view and only the progress sits on a small solid chip with a
+-            // 1px base-content border. Elsewhere the chip makes no box at all.
+-            <div
+-              className='absolute inset-0 flex items-center justify-center bg-black/40 eink:bg-transparent'
+-              role='progressbar'
+-              aria-label={_('Downloading {{title}}', { title: book.title })}
+-              aria-valuenow={isIndeterminate ? undefined : Math.round(transferProgress)}
+-              aria-valuemin={0}
+-              aria-valuemax={100}
+-            >
+-              <span className='eink-bordered contents eink:flex eink:rounded-sm eink:px-2 eink:py-1'>
+-                {isIndeterminate ? (
+-                  <span className='loading loading-spinner loading-sm text-white eink:text-base-content' />
+-                ) : (
+-                  <span className='eink:text-base-content text-sm font-semibold text-white not-eink:drop-shadow-xs'>
+-                    {Math.round(transferProgress)}%
+-                  </span>
+-                )}
+-              </span>
+-            </div>
+-          )}
+-          {mode === 'grid' &&
+-            !coverOnly &&
+-            !isSelectMode &&
+-            hasCloudAction &&
+-            !isAbsEbook(book) && (
+-              // On a phone the grid shows the cloud state as a badge on the cover
+-              // instead of a button under the title. The button around it is the
+-              // 44px target: it sits inside the cover, whose clip would cut a
+-              // touch-target grown from the badge, and leaves half of a narrow
+-              // cover to open the book. An Audiobookshelf ebook streams from its
+-              // server, so it is never only on this device.
+-              <button
+-                aria-label={isCloudOnly ? _('Download Book') : _('Upload Book')}
+-                title={isCloudOnly ? _('Only in the cloud') : _('Only on this device')}
+-                className='absolute bottom-0 end-0 flex size-11 max-w-1/2 items-end justify-end p-1 sm:hidden'
+-                onPointerDown={(e) => e.stopPropagation()}
+-                onClick={handleCloudAction}
+-              >
+-                <span className='book-cloud-badge eink-bordered bg-base-100/90 text-base-content flex size-5 shrink-0 items-center justify-center rounded-full shadow-sm'>
+-                  {isCloudOnly ? (
+-                    <LiaCloudDownloadAltSolid className='size-3.5' />
+-                  ) : (
+-                    <LiaCloudUploadAltSolid className='size-3.5' />
+-                  )}
+-                </span>
+-              </button>
+-            )}
+-          {seriesIndex !== undefined && (
+-            <span className='eink-bordered bg-base-100/90 text-base-content absolute end-1 top-1 max-w-[90%] truncate rounded-sm px-1 text-[10px] font-semibold leading-4 shadow-sm'>
+-              #{seriesIndex}
+-            </span>
+-          )}
+-          {bookSelected && (
+-            <div className='absolute inset-0 bg-black opacity-30 transition-opacity duration-300'></div>
+-          )}
+-          {isSelectMode && (
+-            <div className='absolute bottom-1 end-1'>
+-              {bookSelected ? (
+-                <MdCheckCircle className='fill-blue-500' />
+-              ) : (
+-                <MdCheckCircleOutline className='fill-gray-300 drop-shadow-xs' />
+-              )}
+-            </div>
+-          )}
+-        </div>
+-      </div>
+-      {!coverOnly && (
++          {cover}
++        </CompactCover>
++      ) : (
++        // The fixed cell in Grid (Fit); no box of its own elsewhere.
++        <div className={fitInCell ? 'relative aspect-28/41' : 'contents'}>{cover}</div>
++      )}
++      {!coverOnly && !compact && (
+         <div
+           className={clsx(
+             'flex w-full flex-col p-0',
+@@ -333,7 +357,7 @@ const BookItem: React.FC<BookItemProps> = ({
+               mode === 'grid' &&
+                 !(
+                   isAbsBook ||
+-                  book.hasNarration ||
++                  (hasAudio() && book.hasNarration) ||
+                   book.absDownloadedAt ||
+                   showsReadingProgress(book, pageCount)
+                 ) &&
+@@ -411,7 +435,7 @@ const BookItem: React.FC<BookItemProps> = ({
+                   </div>
+                 </button>
+               )}
+-              {(book.hasNarration || isAbsBook) && (
++              {((hasAudio() && book.hasNarration) || isAbsBook) && (
+                 <div
+                   className='pt-0.5 sm:pt-px'
+                   title={isAbsBook ? _('Audiobook') : _('Includes narration')}
+diff --git a/apps/readest-app/src/app/library/components/BookshelvesDialog.tsx b/apps/readest-app/src/app/library/components/BookshelvesDialog.tsx
+index 5bdb52e..7281674 100644
+--- a/apps/readest-app/src/app/library/components/BookshelvesDialog.tsx
++++ b/apps/readest-app/src/app/library/components/BookshelvesDialog.tsx
+@@ -78,6 +78,8 @@ import type { BookshelfDefinition, BookshelfSort } from '@/types/bookshelf';
+ import BookshelfFilterEditor from './BookshelfFilterEditor';
+ import BookshelfStream, { type ShelfSection } from './BookshelfStream';
+ import BookshelfItem from './BookshelfItem';
++import { hasAudio } from '@/utils/deviceAudio';
++import { isAudiobook } from '@/utils/audiobook';
+ 
+ const noop = () => {};
+ const noopAsync = async () => false;
+@@ -385,7 +387,7 @@ export function BookshelvesEditor({
+   const useGlobalSort = selected.useGlobalSort !== false;
+   const selectedSort = resolveBookshelfSort(selected, globalSort);
+   const books = useMemo(
+-    () => library.filter((b) => !b.deletedAt && !isAbsBookOrphaned(b)),
++    () => library.filter((b) => !b.deletedAt && !isAbsBookOrphaned(b)).filter((b) => hasAudio() || !isAudiobook(b)),
+     [library, servers, settings],
+   );
+   const fields = useMemo(() => discoverBookshelfFields(books), [books]);
+@@ -589,7 +591,7 @@ export function BookshelvesEditor({
+         }}
+       >
+         <SortableContext items={draft.map((s) => s.id)} strategy={rectSortingStrategy}>
+-          {draft.map((s, index) => (
++          {draft.map((s, index) => !hasAudio() && [AUDIOBOOKS_BOOKSHELF_ID, PODCASTS_BOOKSHELF_ID].includes(s.id) ? null : (
+             <BookshelfTab
+               key={s.id}
+               shelf={s}
+diff --git a/apps/readest-app/src/app/library/hooks/useAudioDownloadResume.ts b/apps/readest-app/src/app/library/hooks/useAudioDownloadResume.ts
+index 636ac05..8d124c7 100644
+--- a/apps/readest-app/src/app/library/hooks/useAudioDownloadResume.ts
++++ b/apps/readest-app/src/app/library/hooks/useAudioDownloadResume.ts
+@@ -9,6 +9,7 @@ import {
+ import { getTTSCacheConfig } from '@/services/tts/providers/bookCacheStore';
+ import { ttsDownloadManager } from '@/services/tts/ttsDownloadManager';
+ import { useLibraryStore } from '@/store/libraryStore';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ // Audio chapters still queued when the app closed, or when their reader
+ // closed, finish from the library. It waits for the library to load from disk:
+@@ -21,7 +22,7 @@ export const useAudioDownloadResume = () => {
+   const allowed = isLibraryAudioAllowed(token) && getTTSCacheConfig().enabled;
+ 
+   useEffect(() => {
+-    if (!appService || !libraryLoaded) return;
++    if (!appService || !libraryLoaded || !hasAudio()) return;
+     if (!allowed) {
+       ttsDownloadManager.resumeLibraryDownloads(null);
+       return;
+diff --git a/apps/readest-app/src/app/opds/components/PublicationView.tsx b/apps/readest-app/src/app/opds/components/PublicationView.tsx
+index ed3e467..ee38bb6 100644
+--- a/apps/readest-app/src/app/opds/components/PublicationView.tsx
++++ b/apps/readest-app/src/app/opds/components/PublicationView.tsx
+@@ -28,6 +28,7 @@ import { groupByArray, getOPDSNavLink, formatContributorName } from '../utils/op
+ import { getOPDSDescriptionHtml } from '../utils/opdsContent';
+ import Dropdown from '@/components/Dropdown';
+ import MenuItem from '@/components/MenuItem';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ interface PublicationViewProps {
+   publication: OPDSPublication;
+@@ -152,7 +153,7 @@ export function PublicationView({
+   // ebook download and gains a Play action (#6224).
+   const audioTracks = useMemo<OpdsAudioTrackLink[]>(
+     () =>
+-      allAcquisitionLinks
++      (hasAudio() ? allAcquisitionLinks : [])
+         .flatMap(({ links }) => pickAudioLinks(links))
+         .filter((link): link is OPDSAcquisitionLink & { href: string } => !!link.href)
+         .map((link) => ({
+diff --git a/apps/readest-app/src/app/reader/components/ProofreadRules.tsx b/apps/readest-app/src/app/reader/components/ProofreadRules.tsx
+index 3fd66b3..b844cc3 100644
+--- a/apps/readest-app/src/app/reader/components/ProofreadRules.tsx
++++ b/apps/readest-app/src/app/reader/components/ProofreadRules.tsx
+@@ -39,6 +39,7 @@ import {
+   SettingsSelect,
+   SettingsSwitchRow,
+ } from '@/components/settings/primitives';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ const dialogId = 'proofread_rules_window';
+ 
+@@ -171,6 +172,7 @@ const RuleItem: React.FC<{
+                 onChange={(e) => onEditChange({ caseSensitive: e.target.checked })}
+               />
+             </label>
++            {(hasAudio() || editingData.onlyForTTS) && (
+             <label className='flex cursor-pointer items-center gap-2'>
+               <span>{_('Only for TTS')}</span>
+               <Toggle
+@@ -179,6 +181,7 @@ const RuleItem: React.FC<{
+                 onChange={(e) => onEditChange({ onlyForTTS: e.target.checked })}
+               />
+             </label>
++            )}
+           </div>
+         )}
+ 
+diff --git a/apps/readest-app/src/app/reader/components/annotator/AnnotationTools.tsx b/apps/readest-app/src/app/reader/components/annotator/AnnotationTools.tsx
+index f3b132f..bdca309 100644
+--- a/apps/readest-app/src/app/reader/components/annotator/AnnotationTools.tsx
++++ b/apps/readest-app/src/app/reader/components/annotator/AnnotationTools.tsx
+@@ -14,6 +14,7 @@ import { IoIosBuild } from 'react-icons/io';
+ import { AnnotationToolType } from '@/types/annotator';
+ import { isSystemDictionarySupported } from '@/services/dictionaries/systemDictionary';
+ import { stubTranslation as _ } from '@/utils/misc';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ type AnnotationToolButton = {
+   type: AnnotationToolType;
+@@ -152,6 +153,6 @@ export const annotationToolQuickActions = annotationToolButtons.filter(
+ 
+ // The quick actions to offer here: System Dictionary needs the OS's (#8016).
+ export const getOfferedQuickActions = () =>
+-  annotationToolQuickActions.filter(
++  annotationToolQuickActions.filter((button) => hasAudio() || button.type !== 'tts').filter(
+     (button) => button.type !== 'systemdictionary' || isSystemDictionarySupported(),
+   );
+diff --git a/apps/readest-app/src/app/reader/components/annotator/DictionaryResultsView.tsx b/apps/readest-app/src/app/reader/components/annotator/DictionaryResultsView.tsx
+index 7c79876..6ae37be 100644
+--- a/apps/readest-app/src/app/reader/components/annotator/DictionaryResultsView.tsx
++++ b/apps/readest-app/src/app/reader/components/annotator/DictionaryResultsView.tsx
+@@ -47,6 +47,7 @@ import type { Insets } from '@/types/misc';
+ import type { VocabularyOccurrence, VocabularyState } from '@/services/vocabulary/types';
+ import { entryId, normalizeWordKey } from '@/services/vocabulary/entry';
+ import { useVocabularyStore } from '@/store/vocabularyStore';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ const XRayStatus = dynamic(() => import('./XRayStatus'), { ssr: false });
+ 
+@@ -800,7 +801,7 @@ export const DictionaryResultsHeader: React.FC<DictionaryResultsHeaderProps> = (
+           </div>
+         </div>
+         <div className='flex min-w-0 flex-1 items-center justify-center gap-1'>
+-          {onSpeak ? (
++          {onSpeak && hasAudio() ? (
+             <button
+               type='button'
+               aria-label={_('Speak')}
+diff --git a/apps/readest-app/src/app/reader/components/annotator/ProofreadPopup.tsx b/apps/readest-app/src/app/reader/components/annotator/ProofreadPopup.tsx
+index 728a2b7..d620e17 100644
+--- a/apps/readest-app/src/app/reader/components/annotator/ProofreadPopup.tsx
++++ b/apps/readest-app/src/app/reader/components/annotator/ProofreadPopup.tsx
+@@ -15,6 +15,7 @@ import Popup from '@/components/Popup';
+ import { Insets } from '@/types/misc';
+ import { Toggle } from '@/components/primitives/toggle';
+ import { useThemeStore } from '@/store/themeStore';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ // Light themes need the knob track inverted against the popup's base-300
+ // surface; dark themes already read correctly with the primitive's defaults.
+@@ -271,6 +272,7 @@ const ProofreadPopup: React.FC<ProofreadPopupProps> = ({
+               />
+             </label>
+ 
++            {hasAudio() && (
+             <label className='flex cursor-pointer items-center gap-2'>
+               <span className='line-clamp-1 text-xs' title={_('Only for TTS:')}>
+                 {_('Only for TTS:')}
+@@ -282,6 +284,7 @@ const ProofreadPopup: React.FC<ProofreadPopupProps> = ({
+                 onChange={(e) => setOnlyForTTS(e.target.checked)}
+               />
+             </label>
++            )}
+           </div>
+         </div>
+         {/* Pinned: the scope select stays reachable however tight the popup is. */}
+diff --git a/apps/readest-app/src/app/reader/components/footerbar/DesktopFooterBar.tsx b/apps/readest-app/src/app/reader/components/footerbar/DesktopFooterBar.tsx
+index aea7232..a165bee 100644
+--- a/apps/readest-app/src/app/reader/components/footerbar/DesktopFooterBar.tsx
++++ b/apps/readest-app/src/app/reader/components/footerbar/DesktopFooterBar.tsx
+@@ -13,6 +13,7 @@ import type { FooterBarChildProps } from './types';
+ import { getNavigationIcon } from './utils';
+ import Button from '@/components/Button';
+ import PageJumpInput from './PageJumpInput';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ const DesktopFooterBar: React.FC<FooterBarChildProps> = ({
+   bookKey,
+@@ -135,11 +136,13 @@ const DesktopFooterBar: React.FC<FooterBarChildProps> = ({
+         value={progressValue}
+         onChange={(e) => handleProgressChange(parseInt(e.target.value, 10))}
+       />
++      {hasAudio() && (
+       <Button
+         icon={<FaHeadphones className={viewState?.ttsEnabled ? 'text-blue-500' : ''} />}
+         onClick={onSpeakText!}
+         label={_('Speak')}
+       />
++      )}
+       {!viewSettings?.showPaginationButtons && (
+         <Button
+           icon={getNavigationIcon(viewSettings?.rtl, <RiArrowRightSLine />, <RiArrowLeftSLine />)}
+diff --git a/apps/readest-app/src/app/reader/components/footerbar/FooterBar.tsx b/apps/readest-app/src/app/reader/components/footerbar/FooterBar.tsx
+index 56500bf..51373f6 100644
+--- a/apps/readest-app/src/app/reader/components/footerbar/FooterBar.tsx
++++ b/apps/readest-app/src/app/reader/components/footerbar/FooterBar.tsx
+@@ -33,6 +33,7 @@ import MobileFooterBar from './MobileFooterBar';
+ import DesktopFooterBar from './DesktopFooterBar';
+ import { getFooterBarPosition, HORIZONTAL_SCROLLBAR_LIFT } from './position';
+ import TTSControl from '../tts/TTSControl';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ const FooterBar: React.FC<FooterBarProps> = ({
+   bookKey,
+@@ -401,7 +402,7 @@ const FooterBar: React.FC<FooterBarProps> = ({
+         <div className='bg-base-100 pointer-events-none absolute bottom-0 start-0 hidden h-[17px] w-full sm:block' />
+       )}
+ 
+-      <TTSControl bookKey={bookKey} gridInsets={gridInsets} />
++      {hasAudio() && <TTSControl bookKey={bookKey} gridInsets={gridInsets} />}
+       <RSVPControl bookKey={bookKey} gridInsets={overlayInsets} />
+     </>
+   );
+diff --git a/apps/readest-app/src/app/reader/components/footerbar/NavigationBar.tsx b/apps/readest-app/src/app/reader/components/footerbar/NavigationBar.tsx
+index b116a85..e2bbb33 100644
+--- a/apps/readest-app/src/app/reader/components/footerbar/NavigationBar.tsx
++++ b/apps/readest-app/src/app/reader/components/footerbar/NavigationBar.tsx
+@@ -14,6 +14,7 @@ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
+ import Button from '@/components/Button';
+ import { Insets } from '@/types/misc';
+ import { ANDROID_BOTTOM_INSET } from './utils';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ interface NavigationBarProps {
+   bookKey: string;
+@@ -84,11 +85,13 @@ export const NavigationBar: React.FC<NavigationBarProps> = ({
+         }
+         onClick={() => onSetActionTab('font')}
+       />
++      {hasAudio() && (
+       <Button
+         label={_('Speak')}
+         icon={<TTSIcon className={viewState?.ttsEnabled ? 'text-blue-500' : ''} />}
+         onClick={() => onSetActionTab('tts')}
+       />
++      )}
+     </div>
+   );
+ };
+diff --git a/apps/readest-app/src/app/reader/components/paragraph/ParagraphControl.tsx b/apps/readest-app/src/app/reader/components/paragraph/ParagraphControl.tsx
+index 1a2af9f..99f8831 100644
+--- a/apps/readest-app/src/app/reader/components/paragraph/ParagraphControl.tsx
++++ b/apps/readest-app/src/app/reader/components/paragraph/ParagraphControl.tsx
+@@ -14,6 +14,7 @@ import {
+ import { useParagraphMode } from '../../hooks/useParagraphMode';
+ import ParagraphBar from './ParagraphBar';
+ import ParagraphOverlay from './ParagraphOverlay';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ interface ParagraphControlProps {
+   bookKey: string;
+@@ -87,7 +88,7 @@ const ParagraphControl: React.FC<ParagraphControlProps> = ({ bookKey, viewRef, g
+         onNext={goToNextParagraph}
+         onClose={toggleParagraphMode}
+         ttsActive={ttsActive}
+-        onToggleTtsAudio={toggleTtsAudio}
++        onToggleTtsAudio={hasAudio() ? toggleTtsAudio : undefined}
+         fontScaleIndex={fontScaleIndex}
+         onFontScaleIndexChange={handleFontScaleIndexChange}
+         viewSettings={viewSettings ?? undefined}
+diff --git a/apps/readest-app/src/app/reader/components/rsvp/RSVPOverlay.tsx b/apps/readest-app/src/app/reader/components/rsvp/RSVPOverlay.tsx
+index 7254e91..d4324a7 100644
+--- a/apps/readest-app/src/app/reader/components/rsvp/RSVPOverlay.tsx
++++ b/apps/readest-app/src/app/reader/components/rsvp/RSVPOverlay.tsx
+@@ -37,6 +37,7 @@ import type { VocabularyCapture } from '@/app/reader/components/annotator/Dictio
+ import { sentenceAt } from '@/services/vocabulary/sentence';
+ import TTSFollowIndicator, { TtsSyncStatus } from '@/app/reader/components/tts/TTSFollowIndicator';
+ import { Toggle } from '@/components/primitives/toggle';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ interface FlatChapter {
+   label: string;
+@@ -1311,6 +1312,7 @@ const RSVPOverlay: React.FC<RSVPOverlayProps> = ({
+               transport so the centered play button stays centered and nothing
+               overlaps on mobile. Active state uses a filled glyph + eink-bordered
+               surface so it reads in e-ink without relying on color. */}
++          {hasAudio() && (
+           <button
+             aria-label={ttsActive ? _('Pause audio') : _('Play audio')}
+             className={clsx(
+@@ -1332,6 +1334,7 @@ const RSVPOverlay: React.FC<RSVPOverlayProps> = ({
+               <IoVolumeMediumOutline className='h-4 w-4 md:h-5 md:w-5' aria-hidden='true' />
+             )}
+           </button>
++          )}
+ 
+           <button
+             aria-label={_('Skip back 15 words')}
+diff --git a/apps/readest-app/src/app/reader/components/sidebar/BookMenu.tsx b/apps/readest-app/src/app/reader/components/sidebar/BookMenu.tsx
+index 48e8376..29c7954 100644
+--- a/apps/readest-app/src/app/reader/components/sidebar/BookMenu.tsx
++++ b/apps/readest-app/src/app/reader/components/sidebar/BookMenu.tsx
+@@ -22,6 +22,7 @@ import useBooksManager from '../../hooks/useBooksManager';
+ import { openBookDetails } from '../../utils/bookDetails';
+ import MenuItem from '@/components/MenuItem';
+ import Menu from '@/components/Menu';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ interface BookMenuProps {
+   menuClassName?: string;
+@@ -47,7 +48,7 @@ const BookMenu: React.FC<BookMenuProps> = ({
+   const viewSettings = getViewSettings(sideBarBookKey!);
+   const bookData = useBookData(sideBarBookKey);
+   const bookConfig = useBookConfig(sideBarBookKey);
+-  const showPairAudiobook = canPairAudiobook(bookData);
++  const showPairAudiobook = hasAudio() && canPairAudiobook(bookData);
+   const showTOCThumbnails = viewSettings?.showTOCThumbnails ?? true;
+ 
+   const [isSortedTOC, setIsSortedTOC] = React.useState(viewSettings?.sortedTOC || false);
+diff --git a/apps/readest-app/src/app/user/components/SyncCategoriesSection.tsx b/apps/readest-app/src/app/user/components/SyncCategoriesSection.tsx
+index 15a43c8..a82f9f3 100644
+--- a/apps/readest-app/src/app/user/components/SyncCategoriesSection.tsx
++++ b/apps/readest-app/src/app/user/components/SyncCategoriesSection.tsx
+@@ -20,6 +20,7 @@ import {
+ } from '@/services/sync/syncCategories';
+ import type { UserPlan } from '@/types/quota';
+ import type { SystemSettings } from '@/types/settings';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ interface CategoryCopy {
+   title: string;
+@@ -37,7 +38,10 @@ const LIBRARY_MEDIA_SET: ReadonlySet<SyncCategory> = new Set([
+ const PROVIDER_GATED_SET: ReadonlySet<SyncCategory> = new Set(['book', 'progress', 'note', 'font']);
+ 
+ const LIBRARY_MEDIA_CATEGORIES = SYNC_CATEGORIES.filter((c) => LIBRARY_MEDIA_SET.has(c));
+-const ACCOUNT_PREFERENCE_CATEGORIES = SYNC_CATEGORIES.filter((c) => !LIBRARY_MEDIA_SET.has(c));
++const AUDIO_SET: ReadonlySet<SyncCategory> = new Set(['custom_tts', 'abs_server']);
++const ACCOUNT_PREFERENCE_CATEGORIES = SYNC_CATEGORIES.filter(
++  (c) => !LIBRARY_MEDIA_SET.has(c) && (hasAudio() || !AUDIO_SET.has(c)),
++);
+ 
+ const pillBaseClass = 'eink-bordered rounded-full border px-2 py-0.5 text-[11px] font-medium';
+ 
+@@ -58,7 +62,9 @@ const useCategoryCopy = (): Record<SyncCategory, CategoryCopy> => {
+     },
+     book_data: {
+       title: _('Book Data'),
+-      description: _('Downloaded read-aloud audio, translations and X-Ray'),
++      description: hasAudio()
++        ? _('Downloaded read-aloud audio, translations and X-Ray')
++        : [_('Translation'), _('X-Ray')].join(', '),
+     },
+     dictionary: {
+       title: _('Dictionaries'),
+diff --git a/apps/readest-app/src/components/settings/AnnotationToolbarCustomizer.tsx b/apps/readest-app/src/components/settings/AnnotationToolbarCustomizer.tsx
+index 0071f13..1a894dd 100644
+--- a/apps/readest-app/src/components/settings/AnnotationToolbarCustomizer.tsx
++++ b/apps/readest-app/src/components/settings/AnnotationToolbarCustomizer.tsx
+@@ -30,6 +30,7 @@ import {
+   getAvailableToolTypes,
+   getToolbarItems,
+   getToolbarToolTypes,
++  isSpeakOnToolbar,
+   addToolToToolbar,
+   removeToolFromToolbar,
+   reorderToolbar,
+@@ -37,6 +38,7 @@ import {
+ import { canShareText } from '@/utils/share';
+ import { isSystemDictionarySupported } from '@/services/dictionaries/systemDictionary';
+ import SubPageHeader from './SubPageHeader';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ type ZoneId = 'toolbar' | 'available';
+ 
+@@ -184,6 +186,8 @@ const AnnotationToolbarCustomizer: React.FC<AnnotationToolbarCustomizerProps> =
+   const hiddenSaved = getToolbarToolTypes(viewSettings.annotationToolbarItems, true, true).filter(
+     (type) => !shownHere.includes(type),
+   );
++  // Speak, on a device with no sound: the same, but it isn't listed even there.
++  if (!hasAudio() && isSpeakOnToolbar(viewSettings.annotationToolbarItems)) hiddenSaved.push('tts');
+ 
+   // Gives each separator on the toolbar an id of its own, so it can be dragged.
+   const separatorCount = useRef(0);
+diff --git a/apps/readest-app/src/components/settings/CustomDictionaries.tsx b/apps/readest-app/src/components/settings/CustomDictionaries.tsx
+index b084131..18f4d5b 100644
+--- a/apps/readest-app/src/components/settings/CustomDictionaries.tsx
++++ b/apps/readest-app/src/components/settings/CustomDictionaries.tsx
+@@ -63,6 +63,7 @@ import {
+   SettingsSwitchRow,
+   Tips,
+ } from './primitives';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ /** Dictionary popup font-size multipliers, surfaced as percentages (#4443). */
+ const FONT_SCALE_OPTIONS = [
+@@ -1089,6 +1090,7 @@ const CustomDictionaries: React.FC<CustomDictionariesProps> = ({ onBack }) => {
+         </SettingsRow>
+       </BoxedList>
+ 
++      {hasAudio() && (
+       <BoxedList
+         className='mt-4'
+         title={_('Pronunciation')}
+@@ -1100,6 +1102,7 @@ const CustomDictionaries: React.FC<CustomDictionariesProps> = ({ onBack }) => {
+           onChange={() => void handleAutoPlayPronunciationChange(!settings.autoPlayPronunciation)}
+         />
+       </BoxedList>
++      )}
+ 
+       <BoxedList
+         className='mt-4'
+diff --git a/apps/readest-app/src/components/settings/IntegrationsPanel.tsx b/apps/readest-app/src/components/settings/IntegrationsPanel.tsx
+index 1674b2e..095748a 100644
+--- a/apps/readest-app/src/components/settings/IntegrationsPanel.tsx
++++ b/apps/readest-app/src/components/settings/IntegrationsPanel.tsx
+@@ -90,6 +90,7 @@ import DataFlowPage from './integrations/DataFlowPage';
+ import { useFlowConnectors, useFlowState } from './integrations/useFlowConnectors';
+ import SubPageHeader from './SubPageHeader';
+ import { BoxedList, NavigationRow, SectionTitle, SettingLabel, Tips } from './primitives';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ type SubPage =
+   | 'kosync'
+@@ -994,12 +995,14 @@ const IntegrationsPanel: React.FC = () => {
+               status={opdsStatus}
+               onClick={() => setSubPage('opds')}
+             />
++            {hasAudio() && (
+             <IntegrationRow
+               icon={RiHeadphoneLine}
+               title={_('Audiobookshelf')}
+               status={absStatus}
+               onClick={() => setSubPage('audiobookshelf')}
+             />
++            )}
+             <IntegrationRow
+               icon={RiSendPlaneLine}
+               title={_('Send to Readest')}
+diff --git a/apps/readest-app/src/components/settings/LangPanel.tsx b/apps/readest-app/src/components/settings/LangPanel.tsx
+index b8e1760..bbd12e9 100644
+--- a/apps/readest-app/src/components/settings/LangPanel.tsx
++++ b/apps/readest-app/src/components/settings/LangPanel.tsx
+@@ -46,6 +46,7 @@ import CustomTranslators from './CustomTranslators';
+ import WordLensPanel from './WordLensPanel';
+ import ColorInput from './theme/ColorInput';
+ import { PiTranslate } from 'react-icons/pi';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset }) => {
+   const _ = useTranslation();
+@@ -508,6 +509,7 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
+           checked={showTranslateSource}
+           onChange={() => setShowTranslateSource(!showTranslateSource)}
+         />
++        {hasAudio() && (
+         <SettingsRow label={_('TTS Text')} data-setting-id='settings.language.ttsTextTranslation'>
+           <SettingsSelect
+             value={ttsReadAloudText}
+@@ -516,6 +518,7 @@ const LangPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
+             options={getTTSTextOptions()}
+           />
+         </SettingsRow>
++        )}
+         <SettingsRow
+           label={_('Translation Service')}
+           data-setting-id='settings.language.translationProvider'
+diff --git a/apps/readest-app/src/components/settings/integrations/BookOrbitForm.tsx b/apps/readest-app/src/components/settings/integrations/BookOrbitForm.tsx
+index 344a27f..afee2e5 100644
+--- a/apps/readest-app/src/components/settings/integrations/BookOrbitForm.tsx
++++ b/apps/readest-app/src/components/settings/integrations/BookOrbitForm.tsx
+@@ -30,6 +30,7 @@ import {
+ } from '../primitives';
+ import { allowsSelfSignedCert } from '@/utils/tls';
+ import SelfSignedCertSwitch from './SelfSignedCertSwitch';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ interface BookOrbitFormProps {
+   onBack: () => void;
+@@ -571,7 +572,7 @@ const BookOrbitForm: React.FC<BookOrbitFormProps> = ({ onBack }) => {
+                   'Create KOReader credentials in BookOrbit under Settings > Integrations > KOReader, then enter them here with your server address.',
+                 )}
+               </li>
+-              <li>
++              <li className={clsx(!hasAudio() && 'hidden')}>
+                 {_(
+                   'On BookOrbit 3.8.0 or later, an API key from Settings > Account > API keys streams audiobooks without your account password. Choose Read and write so your listening position syncs.',
+                 )}
+diff --git a/apps/readest-app/src/components/settings/integrations/DataFlowPage.tsx b/apps/readest-app/src/components/settings/integrations/DataFlowPage.tsx
+index b728bdd..c79862e 100644
+--- a/apps/readest-app/src/components/settings/integrations/DataFlowPage.tsx
++++ b/apps/readest-app/src/components/settings/integrations/DataFlowPage.tsx
+@@ -46,6 +46,7 @@ import { formatSyncTimeFromNow } from '@/utils/time';
+ import SubPageHeader from '../SubPageHeader';
+ import { BoxedList, NavigationRow, SettingsRow } from '../primitives';
+ import { useFlowConnectors, useFlowState } from './useFlowConnectors';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ // Opening the page checks everything, so going back and forth must not.
+ const RECHECK_AFTER_MS = 5 * 60 * 1000;
+@@ -335,7 +336,7 @@ const DataFlowPage: React.FC<DataFlowPageProps> = ({ onBack, onOpenSettings }) =
+   const _ = useTranslation();
+   const { appService } = useEnv();
+   const { health } = useFlowLabels();
+-  const connectors = useFlowConnectors();
++  const connectors = useFlowConnectors().filter((c) => hasAudio() || c.id !== 'audiobookshelf');
+   const state = useFlowState();
+   const [selectedId, setSelectedId] = useState<ConnectorId | null>(null);
+   const [checking, setChecking] = useState(false);
+diff --git a/apps/readest-app/src/helpers/shortcuts.ts b/apps/readest-app/src/helpers/shortcuts.ts
+index 6212af2..c583470 100644
+--- a/apps/readest-app/src/helpers/shortcuts.ts
++++ b/apps/readest-app/src/helpers/shortcuts.ts
+@@ -1,5 +1,6 @@
+ import { stubTranslation as _ } from '@/utils/misc';
+ import { filterPlatformKeys, MEDIA_HIGHLIGHT_KEY, normalizeShortcut } from '@/utils/shortcutKeys';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ export type ShortcutEntry = {
+   keys: string[];
+@@ -407,13 +408,18 @@ type ShortcutDisplaySection = {
+   items: ShortcutDisplayItem[];
+ };
+ 
++/** The shortcuts for reading aloud, left out on a device with no sound. */
++export const isShortcutOffered = (action: ShortcutAction): boolean =>
++  hasAudio() ||
++  (DEFAULT_SHORTCUTS[action].section !== 'Text to Speech' && action !== 'onReadAloudSelection');
++
+ export const getShortcutsForDisplay = (isMac: boolean): ShortcutDisplaySection[] => {
+   const shortcuts = loadShortcuts();
+   return SHORTCUT_SECTIONS.map((section) => {
+     const itemMap = new Map<string, ShortcutDisplayItem>();
+     for (const action of Object.keys(shortcuts) as ShortcutAction[]) {
+       const entry = shortcuts[action];
+-      if (entry.section !== section) continue;
++      if (entry.section !== section || !isShortcutOffered(action)) continue;
+       const keys = getVisibleShortcutKeys(shortcuts, action, isMac);
+       if (keys.length === 0) continue;
+       const existing = itemMap.get(entry.description);
+diff --git a/apps/readest-app/src/services/bookshelves/fields.ts b/apps/readest-app/src/services/bookshelves/fields.ts
+index e4b0bb4..7dc17f5 100644
+--- a/apps/readest-app/src/services/bookshelves/fields.ts
++++ b/apps/readest-app/src/services/bookshelves/fields.ts
+@@ -1,6 +1,7 @@
+ import type { Book } from '@/types/book';
+ import type { BookshelfFieldKind, BookshelfOperator } from '@/types/bookshelf';
+ import { stubTranslation as _ } from '@/utils/misc';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ // Defined here, not in utils/book.ts (which re-exports it): the replica sync
+ // API route reaches this module, and utils/book.ts loads the document parsers
+@@ -258,8 +259,15 @@ export const getBookshelfField = (
+     },
+   };
+ };
++/** What a shelf can be made of here: nothing about audiobooks on a device with no sound. */
++const offeredFields = () =>
++  hasAudio()
++    ? BOOKSHELF_FIELDS
++    : BOOKSHELF_FIELDS.filter(
++        ({ id }) => !['audio', 'mediaType', 'narration', 'duration', 'episodes'].includes(id),
++      );
+ export const discoverBookshelfFields = (books: Book[]): BookshelfField[] => {
+-  const fields = new Map(BOOKSHELF_FIELDS.map((field) => [field.id, field]));
++  const fields = new Map(offeredFields().map((field) => [field.id, field]));
+   for (const book of books)
+     for (const column of book.metadata?.calibreColumns || []) {
+       const field = getBookshelfField(
+diff --git a/apps/readest-app/src/services/commandRegistry.ts b/apps/readest-app/src/services/commandRegistry.ts
+index 3a4db5b..201cbd0 100644
+--- a/apps/readest-app/src/services/commandRegistry.ts
++++ b/apps/readest-app/src/services/commandRegistry.ts
+@@ -9,6 +9,7 @@ import { TbSunMoon } from 'react-icons/tb';
+ import { MdRefresh } from 'react-icons/md';
+ import { IconType } from 'react-icons';
+ import { stubTranslation as _ } from '@/utils/misc';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ export type CommandCategory = 'settings' | 'actions' | 'navigation';
+ 
+@@ -905,6 +906,7 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
+ 
+   // add language panel items
+   for (const def of languagePanelItems) {
++    if (def.id === 'settings.language.ttsTextTranslation' && !hasAudio()) continue;
+     items.push(createSettingsItem(def, 'Language'));
+   }
+ 
+@@ -916,7 +918,7 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
+   }
+ 
+   // add tts panel items
+-  for (const def of ttsPanelItems) {
++  for (const def of hasAudio() ? ttsPanelItems : []) {
+     items.push(createSettingsItem(def, 'TTS'));
+   }
+ 
+diff --git a/apps/readest-app/src/services/dictionaries/providers/mdictProvider.ts b/apps/readest-app/src/services/dictionaries/providers/mdictProvider.ts
+index 53bf92a..edf7605 100644
+--- a/apps/readest-app/src/services/dictionaries/providers/mdictProvider.ts
++++ b/apps/readest-app/src/services/dictionaries/providers/mdictProvider.ts
+@@ -22,6 +22,7 @@ import { stubTranslation as _ } from '@/utils/misc';
+ import { getDictStyles, liftDarkTextColors } from '@/utils/style';
+ import type { DictionaryProvider, ImportedDictionary } from '../types';
+ import type { DictionaryFileOpener } from './starDictProvider';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ interface MDXLookupResult {
+   keyText: string;
+@@ -324,6 +325,16 @@ const inDocumentOrder = (candidates: AudioCandidate[]): AudioCandidate[] =>
+     a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+   );
+ 
++/** Without sound, a control that plays a recording goes; words it wraps stay. */
++const dropMdictAudio = (container: HTMLElement): void => {
++  for (const el of Array.from(container.querySelectorAll('a[href], [onclick]'))) {
++    const plays =
++      SOUND_HREF_RX.test(el.getAttribute('href') ?? '') ||
++      V0R_PLAY_RX.test(el.getAttribute('onclick') ?? '');
++    if (plays) el.replaceWith(...(el.textContent?.trim() ? Array.from(el.childNodes) : []));
++  }
++};
++
+ async function wireMdictAudioOnclick(
+   container: HTMLElement,
+   mdds: MDDInstance[],
+@@ -735,6 +746,7 @@ export const createMdictProvider = ({
+         // Pronunciations this entry can play (#6265). Each pass appends its
+         // own finds; `inDocumentOrder` reconciles them at auto-play time.
+         const audioCandidates: AudioCandidate[] = [];
++        if (!hasAudio()) dropMdictAudio(body);
+         wireMdxAnchors(body, mdds, trackedUrls, ctx.onNavigate, audioCandidates);
+         // Some MDicts (notably Vocabulary.com-derived ones) wire audio
+         // playback through inline `onclick="v0r.v(this,'KEY')"` handlers
+diff --git a/apps/readest-app/src/utils/annotationToolbar.ts b/apps/readest-app/src/utils/annotationToolbar.ts
+index e2df675..0937b4e 100644
+--- a/apps/readest-app/src/utils/annotationToolbar.ts
++++ b/apps/readest-app/src/utils/annotationToolbar.ts
+@@ -1,5 +1,6 @@
+ import type { AnnotationToolbarItem, AnnotationToolType } from '@/types/annotator';
+ import { BookFormat, FIXED_LAYOUT_FORMATS } from '@/types/book';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ // Proofread rewrites the rendered text through the content transformers, which
+ // every reflowable format runs (Markdown wires the same pipeline in utils/md.ts
+@@ -70,10 +71,15 @@ const sanitize = (items: AnnotationToolbarItem[] | undefined): AnnotationToolbar
+ };
+ 
+ // Share needs a share sheet, and the system dictionary tool the macOS, iOS or
+-// Android handoff: elsewhere neither is offered.
++// Android handoff: elsewhere neither is offered. Speak needs sound.
+ const isOffered = (type: AnnotationToolType, canShare: boolean, canLookUpSystem: boolean) =>
++  (hasAudio() || type !== 'tts') &&
+   (canShare || type !== 'share') && (canLookUpSystem || type !== 'systemdictionary');
+ 
++// Whether Speak is on the stored toolbar, offered here or not.
++export const isSpeakOnToolbar = (items: AnnotationToolbarItem[] | undefined): boolean =>
++  sanitize(items).includes('tts');
++
+ // The toolbar as arranged, separators included, less the tools not offered here.
+ export const getToolbarItems = (
+   items: AnnotationToolbarItem[] | undefined,
+diff --git a/apps/readest-app/src/utils/deviceAudio.ts b/apps/readest-app/src/utils/deviceAudio.ts
+new file mode 100644
+index 0000000..501a20b
+--- /dev/null
++++ b/apps/readest-app/src/utils/deviceAudio.ts
+@@ -0,0 +1,13 @@
++declare global {
++  interface Window {
++    /** Set by a port to a device that can play no sound, such as the reMarkable. */
++    __READEST_NO_AUDIO?: boolean;
++  }
++}
++
++/**
++ * Whether this device can play sound. Without it, everything for reading aloud,
++ * audiobooks and other sound is left out. Nothing stored changes: voices, toolbars and
++ * shelves stay as other devices synced them.
++ */
++export const hasAudio = () => typeof window === 'undefined' || !window.__READEST_NO_AUDIO;

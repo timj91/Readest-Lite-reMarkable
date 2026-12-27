@@ -1,3 +1,39 @@
+diff --git a/apps/readest-app/src/__tests__/app/reader/components/AnnotationRangeEditor-coordinates.test.tsx b/apps/readest-app/src/__tests__/app/reader/components/AnnotationRangeEditor-coordinates.test.tsx
+index 47ab543..9f50f86 100644
+--- a/apps/readest-app/src/__tests__/app/reader/components/AnnotationRangeEditor-coordinates.test.tsx
++++ b/apps/readest-app/src/__tests__/app/reader/components/AnnotationRangeEditor-coordinates.test.tsx
+@@ -56,6 +56,7 @@ it.each([
+   const range = doc.createRange();
+   range.selectNodeContents(text);
+   h.caret.mockReturnValue(range);
++  const onEditing = vi.fn();
+   const selection = { range, index: 0 } as TextSelection;
+   const { getAllByTestId } = render(
+     <AnnotationRangeEditor
+@@ -67,6 +68,7 @@ it.each([
+       getAnnotationText={async () => 'one two three'}
+       setSelection={vi.fn()}
+       onStartEdit={vi.fn()}
++      onEditing={onEditing}
+       noteAutoTurnPoint={vi.fn()}
+       cancelAutoTurn={vi.fn()}
+       onAutoTurn={() => () => {}}
+@@ -75,6 +77,7 @@ it.each([
+   await waitFor(() => expect(getAllByTestId('selection-handle')[1]!.style.left).toBe('118px'));
+   const handle = getAllByTestId('selection-handle')[1]!;
+   handle.setPointerCapture = vi.fn();
++  handle.releasePointerCapture = vi.fn();
+   const pointer = (type: string) =>
+     new MouseEvent(type, { bubbles: true, clientX: 130, clientY: 100 });
+   fireEvent(handle, pointer('pointerdown'));
+@@ -87,4 +90,7 @@ it.each([
+   expect(x).toBeCloseTo(inFrame ? 200 : 130);
+   expect(y).toBeCloseTo(inFrame ? 80 / 0.6 - 2 : 98);
+   expect(h.apply).toHaveBeenCalledWith(range, 0, false, true);
++  expect(onEditing).toHaveBeenLastCalledWith(true);
++  fireEvent(handle, pointer('pointerup'));
++  expect(onEditing).toHaveBeenLastCalledWith(false);
+ });
 diff --git a/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts b/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts
 index 6fec1ef..a6ea4a3 100644
 --- a/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts
@@ -50,6 +86,96 @@ index 6fec1ef..a6ea4a3 100644
 +    expect(getDrawnHighlightHex(settings, rm, false)).toBeUndefined();
 +  });
 +});
+diff --git a/apps/readest-app/src/__tests__/components/StickyProgressBar.test.tsx b/apps/readest-app/src/__tests__/components/StickyProgressBar.test.tsx
+index 1a800a0..d332284 100644
+--- a/apps/readest-app/src/__tests__/components/StickyProgressBar.test.tsx
++++ b/apps/readest-app/src/__tests__/components/StickyProgressBar.test.tsx
+@@ -74,4 +74,16 @@ describe('StickyProgressBar', () => {
+     expect((ticks[0] as HTMLElement).style.top).toBe('25%');
+     expect((ticks[1] as HTMLElement).style.top).toBe('75%');
+   });
++
++  it('is gray on an e-ink screen, with lines lighter than the fill', () => {
++    const { container } = render(
++      <StickyProgressBar fraction={0.5} tickFractions={[0.25]} isEink />,
++    );
++    const classes = (part: string) =>
++      container.querySelector(`.sticky-progress-${part}`)!.className;
++    expect(classes('fill')).toContain('bg-[#808080]');
++    expect(classes('track')).toContain('border-[#aaa]');
++    expect(classes('tick')).toContain('bg-[#aaa]');
++    expect(classes('fill') + classes('track') + classes('tick')).not.toContain('current');
++  });
+ });
+diff --git a/apps/readest-app/src/__tests__/components/annotator/AnnotateNoteEditorFlow.test.tsx b/apps/readest-app/src/__tests__/components/annotator/AnnotateNoteEditorFlow.test.tsx
+index 242a478..e501875 100644
+--- a/apps/readest-app/src/__tests__/components/annotator/AnnotateNoteEditorFlow.test.tsx
++++ b/apps/readest-app/src/__tests__/components/annotator/AnnotateNoteEditorFlow.test.tsx
+@@ -75,6 +75,7 @@ const h = vi.hoisted(() => ({
+   realPopupGeometry: false,
+   popupPlacement: null as null | { top: number; triangleY: number },
+   foliateEvents: null as null | { onRelocate?: (event: Event) => void },
++  onEditing: undefined as undefined | ((editing: boolean) => void),
+ }));
+ 
+ const settings = {
+@@ -261,7 +262,11 @@ vi.mock('@/app/reader/components/annotator/AnnotationRangeEditor', async () => {
+   const { useState } = await import('react');
+   // Renders the annotation it was mounted for next to the one it is showing:
+   // the real editor latches its target on mount.
+-  const RangeEditor = (props: { annotation: { id: string } }) => {
++  const RangeEditor = (props: {
++    annotation: { id: string };
++    onEditing?: (editing: boolean) => void;
++  }) => {
++    h.onEditing = props.onEditing;
+     const [mountedFor] = useState(props.annotation.id);
+     return (
+       <div data-testid='annotation-range-editor' data-mounted-for={mountedFor}>
+@@ -868,4 +873,43 @@ describe('Tapping a highlight in the footnote popup', () => {
+     expect(editor.textContent).toBe('second');
+     expect(editor.dataset['mountedFor']).toBe('second');
+   });
++
++  // Held in the page's corner, a handle turns the page. The editor went away with the page, and the
++  // new range with it; on Readest Lite the finger, let go of, then scrolled the book to its start.
++  test('keeps the range editor when a dragged handle turns the page', async () => {
++    const cfi = 'epubcfi(/6/2!/4/2)';
++    h.config.booknotes = [
++      { id: 'a1', type: 'annotation', cfi, style: 'highlight', color: 'yellow', note: '' },
++    ] as unknown as BookNote[];
++    const relocate = (at: string) =>
++      act(() => {
++        h.foliateEvents?.onRelocate?.(new CustomEvent('relocate', { detail: { cfi: at } }));
++      });
++    render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
++    relocate('epubcfi(/6/2!/4,/2/1:0,/8/1:9)');
++    const paragraph = document.createElement('p');
++    paragraph.textContent = 'selected text';
++    document.body.append(paragraph);
++    const range = document.createRange();
++    range.selectNodeContents(paragraph);
++    await act(async () => {
++      await eventDispatcher.dispatch('footnote-selection', {
++        key: 'book-1',
++        range,
++        index: 0,
++        cfi,
++        annotated: true,
++      });
++    });
++    h.isTextSelected.current = false;
++
++    h.onEditing?.(true);
++    relocate('epubcfi(/6/2!/4,/8/1:9,/16/1:3)');
++    expect(screen.getByTestId('annotation-range-editor').textContent).toBe('a1');
++
++    // Let go, a page turn closes it as before.
++    h.onEditing?.(false);
++    relocate('epubcfi(/6/2!/4,/16/1:3,/24/1:5)');
++    expect(screen.queryByTestId('annotation-range-editor')).toBeNull();
++  });
+ });
 diff --git a/apps/readest-app/src/__tests__/components/annotator/HighlightOptionsSwatch.test.tsx b/apps/readest-app/src/__tests__/components/annotator/HighlightOptionsSwatch.test.tsx
 index c1cc403..2027d0d 100644
 --- a/apps/readest-app/src/__tests__/components/annotator/HighlightOptionsSwatch.test.tsx
@@ -78,6 +204,118 @@ index c1cc403..2027d0d 100644
      expect(getCheck(container).classList.contains('text-base-content')).toBe(true);
    });
  });
+diff --git a/apps/readest-app/src/__tests__/components/font-dropdown-place.test.tsx b/apps/readest-app/src/__tests__/components/font-dropdown-place.test.tsx
+new file mode 100644
+index 0000000..9dd60b2
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/components/font-dropdown-place.test.tsx
+@@ -0,0 +1,74 @@
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import { cleanup, fireEvent, render } from '@testing-library/react';
++
++vi.mock('@/context/EnvContext', () => ({ useEnv: () => ({ envConfig: {}, appService: null }) }));
++vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (s: string) => s }));
++vi.mock('@/hooks/useResponsiveSize', () => ({ useResponsiveSize: (n: number) => n }));
++
++const { default: FontDropdown } = await import('@/components/settings/FontDropDown');
++
++afterEach(() => cleanup());
++
++const show = (fonts: string[], system: string[], top: number) => {
++  const { container } = render(
++    <div className='modal-box'>
++      <div className='divide-y'>
++        <FontDropdown
++          selected={fonts[0]!}
++          options={fonts.map((option) => ({ option, label: option }))}
++          moreOptions={system.map((option) => ({ option, label: option }))}
++          onSelect={() => {}}
++          onGetFontFamily={(option) => option}
++        />
++      </div>
++    </div>,
++  );
++  const at = (selector: string, y: number, height: number) => {
++    const el = container.querySelector(selector);
++    if (el) el.getBoundingClientRect = () => new DOMRect(0, y, 300, height);
++    return el;
++  };
++  at('.modal-box', 0, 1000);
++  at('.divide-y', 300, 300);
++  const button = at('button', top, 32);
++  if (button) fireEvent.pointerDown(button);
++  return {
++    container,
++    up: container.querySelector('.dropdown')?.classList.contains('dropdown-top'),
++  };
++};
++
++describe('FontDropdown', () => {
++  it('is only a name when there is nothing to choose', () => {
++    const { container } = show(['Noto Sans'], [], 320);
++    expect(container.querySelector('button')).toBeNull();
++    expect(container.textContent).toBe('Noto Sans');
++  });
++
++  it('opens below, or above where only that stays in the box', () => {
++    expect(show(['A', 'B'], [], 320).up).toBe(false);
++    expect(show(['A', 'B'], [], 560).up).toBe(true);
++    // Too long for the box either way.
++    expect(show(['A', 'B', 'C', 'D', 'E', 'F', 'G'], [], 450).up).toBe(false);
++  });
++
++  it('opens above with system fonts, as before', () => {
++    expect(show(['A', 'B'], ['C'], 320).up).toBe(true);
++  });
++
++  it('closes on a second tap on its button', () => {
++    const { container } = show(['A', 'B'], [], 320);
++    const dropdown = container.querySelector('.dropdown')!;
++    const button = container.querySelector('button')!;
++    fireEvent.click(button);
++    expect(document.activeElement).toBe(button);
++    // The press lands beside the button, which takes no presses while its list is open.
++    fireEvent.pointerDown(dropdown);
++    button.blur();
++    fireEvent.click(button);
++    expect(document.activeElement).not.toBe(button);
++    fireEvent.pointerDown(button);
++    fireEvent.click(button);
++    expect(document.activeElement).toBe(button);
++  });
++});
+diff --git a/apps/readest-app/src/__tests__/components/settings/ColorInputToggle.test.tsx b/apps/readest-app/src/__tests__/components/settings/ColorInputToggle.test.tsx
+new file mode 100644
+index 0000000..8862312
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/components/settings/ColorInputToggle.test.tsx
+@@ -0,0 +1,26 @@
++import { afterEach, expect, it, vi } from 'vitest';
++import { cleanup, fireEvent, render } from '@testing-library/react';
++import ColorInput from '@/components/settings/theme/ColorInput';
++
++afterEach(() => cleanup());
++
++it('closes, and commits once, on a second tap on its swatch', () => {
++  const onCommit = vi.fn();
++  const { container, getByRole } = render(
++    <ColorInput label='Violet' value='#a78bfa' onChange={() => {}} onCommit={onCommit} />,
++  );
++  const swatch = getByRole('button', { name: 'Violet' });
++  const tap = () => {
++    fireEvent.mouseDown(swatch);
++    fireEvent.click(swatch);
++  };
++  tap();
++  expect(container.querySelector('.react-colorful')).not.toBeNull();
++  tap();
++  expect(container.querySelector('.react-colorful')).toBeNull();
++  expect(onCommit).toHaveBeenCalledTimes(1);
++  tap();
++  fireEvent.mouseDown(document.body);
++  expect(container.querySelector('.react-colorful')).toBeNull();
++  expect(onCommit).toHaveBeenCalledTimes(2);
++});
 diff --git a/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts b/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts
 index fd4feae..e09c848 100644
 --- a/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts
@@ -96,11 +334,128 @@ index fd4feae..e09c848 100644
    it("keeps the reader's own color, opacity and blend off B&W e-ink", () => {
      vi.stubGlobal('navigator', { userAgent: UA['the iOS app'] });
      const colorMode = { isBwEink: false, isDarkMode: false };
+diff --git a/apps/readest-app/src/__tests__/utils/style-dom.test.ts b/apps/readest-app/src/__tests__/utils/style-dom.test.ts
+index f846e44..60292ae 100644
+--- a/apps/readest-app/src/__tests__/utils/style-dom.test.ts
++++ b/apps/readest-app/src/__tests__/utils/style-dom.test.ts
+@@ -27,6 +27,7 @@ import {
+   getThemeCode,
+   getStyles,
+   applyImageStyle,
++  applyMainTextMark,
+   applyNamespacedAttributes,
+   keepTextAlignment,
+   applyLinkHitArea,
+@@ -1157,3 +1158,34 @@ describe('applyNamespacedAttributes', () => {
+     expect(doc.body.innerHTML).toBe(before);
+   });
+ });
++
++describe('applyMainTextMark', () => {
++  const line = 'They would, perchance, be carried off by slaves, like precious stones. ';
++  const marked = (html: string) => {
++    const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
++    applyMainTextMark(doc);
++    return [...doc.querySelectorAll('[data-main-text]')].map((el) =>
++      [el.localName, el.className].filter(Boolean).join('.'),
++    );
++  };
++
++  it('marks the wrapper and the kind of paragraph that hold most of the text', () => {
++    const paragraphs = `<p class="t">${line}</p>`.repeat(20);
++    expect(new Set(marked(`<h1>Ponds</h1><div class="chapter">${paragraphs}</div>`))).toEqual(
++      new Set(['body', 'div.chapter', 'p.t']),
++    );
++  });
++
++  it('marks the blockquotes a converted book holds each of its paragraphs in', () => {
++    const page = `<blockquote class="c2"><p class="c3">${line}</p></blockquote><div class="c4"></div>`;
++    expect(new Set(marked(page.repeat(20)))).toEqual(new Set(['body', 'blockquote.c2', 'p.c3']));
++  });
++
++  it('leaves a quote, a list and a page with little text alone', () => {
++    const page = `<p>${line}</p>`.repeat(20);
++    const quote = `<blockquote>${line}</blockquote><div class="quote"><p class="q">${line}</p></div>`;
++    expect(new Set(marked(`${page}${quote}`))).toEqual(new Set(['body', 'p']));
++    expect(marked(`<ul><li>${line.repeat(20)}</li></ul>`)).toEqual(['body']);
++    expect(marked(`<div class="cover">${line}</div>`)).toEqual([]);
++  });
++});
+diff --git a/apps/readest-app/src/__tests__/utils/style-get-styles.test.ts b/apps/readest-app/src/__tests__/utils/style-get-styles.test.ts
+index 14b1972..8f1b914 100644
+--- a/apps/readest-app/src/__tests__/utils/style-get-styles.test.ts
++++ b/apps/readest-app/src/__tests__/utils/style-get-styles.test.ts
+@@ -311,6 +311,13 @@ describe('getLayoutStyles branches (via getStyles)', () => {
+     expect(css).toContain('line-height: 1.6 !important');
+   });
+ 
++  it('drops the insets of the main text only with overrideLayout, and not in vertical text', () => {
++    const css = (view: Partial<ViewSettings>) => getStyles(makeViewSettings(view), makeThemeCode());
++    expect(css({ overrideLayout: true })).toContain('[data-main-text]');
++    expect(css({ overrideLayout: false })).not.toContain('[data-main-text]');
++    expect(css({ overrideLayout: true, vertical: true })).not.toContain('[data-main-text]');
++  });
++
+   it('does not add !important to layout properties when overrideLayout is false', () => {
+     const vs = makeViewSettings({ overrideLayout: false, lineHeight: 1.6 });
+     const css = getStyles(vs, theme);
+diff --git a/apps/readest-app/src/app/error.tsx b/apps/readest-app/src/app/error.tsx
+index b7d8431..41c0368 100644
+--- a/apps/readest-app/src/app/error.tsx
++++ b/apps/readest-app/src/app/error.tsx
+@@ -12,7 +12,7 @@ interface ErrorPageProps {
+   reset: () => void;
+ }
+ 
+-export default function ErrorPage({ error, reset }: ErrorPageProps) {
++export default function ErrorPage({ error }: ErrorPageProps) {
+   const _ = useTranslation();
+   const { appService } = useEnv();
+   const [browserInfo, setBrowserInfo] = useState('');
+@@ -40,10 +40,10 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
+ 
+   return (
+     <div className='hero bg-base-200 min-h-screen'>
+-      <div className='hero-content text-center'>
++      <div className='hero-content max-w-full text-center'>
+         <div className='w-full max-w-2xl p-1'>
+           <div className='mb-8 mt-6'>
+-            <div className='text-error animate-pulse text-8xl'>⚠️</div>
++            <div className='text-error not-eink:animate-pulse text-8xl'>⚠️</div>
+           </div>
+ 
+           <h1 className='text-base-content mb-4 text-5xl font-bold'>Oops!</h1>
+@@ -79,7 +79,8 @@ export default function ErrorPage({ error, reset }: ErrorPageProps) {
+           </div>
+ 
+           <div className='flex flex-col gap-4'>
+-            <button onClick={reset} className='btn btn-primary btn-lg'>
++            {/* `reset` renders the same page over the state that broke it, and breaks again. */}
++            <button onClick={() => window.location.reload()} className='btn btn-primary btn-lg'>
+               <svg className='mr-2 h-5 w-5' fill='none' stroke='currentColor' viewBox='0 0 24 24'>
+                 <path
+                   strokeLinecap='round'
 diff --git a/apps/readest-app/src/app/reader/components/FoliateViewer.tsx b/apps/readest-app/src/app/reader/components/FoliateViewer.tsx
-index e2d250f..f883256 100644
+index e2d250f..e0ce5c8 100644
 --- a/apps/readest-app/src/app/reader/components/FoliateViewer.tsx
 +++ b/apps/readest-app/src/app/reader/components/FoliateViewer.tsx
-@@ -1609,7 +1609,13 @@ const FoliateViewer: React.FC<{
+@@ -54,6 +54,7 @@ import {
+   applyViewportUnits,
+   applyFixedlayoutStyles,
+   applyImageStyle,
++  applyMainTextMark,
+   applyNamespacedAttributes,
+   applyLinkHitArea,
+   applyScrollbarStyle,
+@@ -720,6 +721,7 @@ const FoliateViewer: React.FC<{
+ 
+       mountWhiteTransparencyFilter(detail.doc);
+       mountDarkMonochromeFilter(detail.doc, getThemeCode().fg);
++      if (!bookData?.isFixedLayout) applyMainTextMark(detail.doc);
+       applyImageStyle(detail.doc, useThemeStore.getState().isDarkMode, bookData?.isFixedLayout);
+       applyScrollableStyle(detail.doc);
+       applyTableTouchScroll(detail.doc);
+@@ -1609,7 +1611,13 @@ const FoliateViewer: React.FC<{
      const isBwEink = !!viewSettings.isEink && !viewSettings.isColorEink;
      containerRef.current.style.setProperty(
        '--overlayer-highlight-opacity',
@@ -115,6 +470,166 @@ index e2d250f..f883256 100644
      );
      containerRef.current.style.setProperty(
        '--overlayer-highlight-blend-mode',
+diff --git a/apps/readest-app/src/app/reader/components/StickyProgressBar.tsx b/apps/readest-app/src/app/reader/components/StickyProgressBar.tsx
+index 6b57c26..4a93295 100644
+--- a/apps/readest-app/src/app/reader/components/StickyProgressBar.tsx
++++ b/apps/readest-app/src/app/reader/components/StickyProgressBar.tsx
+@@ -17,6 +17,9 @@ interface StickyProgressBarProps {
+ // Track, fill and ticks are drawn in `currentColor` rather than a fixed
+ // `base-content`, so the bar follows whatever color the footer resolves --
+ // the theme's by default, or the reader's own (#5938).
++//
++// Solid ink there would be the darkest thing on an e-ink page. The bar is gray on such a screen, whatever
++// the footer's color: the fill in one gray, the outline and the ticks closer to the paper.
+ const StickyProgressBar: React.FC<StickyProgressBarProps> = ({
+   fraction,
+   tickFractions,
+@@ -44,14 +47,15 @@ const StickyProgressBar: React.FC<StickyProgressBarProps> = ({
+           vertical
+             ? 'top-0 bottom-0 left-1/2 w-2 -translate-x-1/2'
+             : 'inset-x-0 top-1/2 h-2 -translate-y-1/2',
+-          isEink ? 'border-current' : 'border-current/40',
++          isEink ? 'border-[#aaa] theme-dark:border-[#666]' : 'border-current/40',
+         )}
+       >
+         <div
+           className={clsx(
+             'sticky-progress-fill absolute rounded-full',
+             vertical ? 'left-0 right-0' : 'inset-y-0',
+-            isEink ? 'bg-current' : 'bg-current/50',
++            // Above the ticks, which would show on it as lighter stripes.
++            isEink ? 'z-1 bg-[#808080] theme-dark:bg-[#888]' : 'bg-current/50',
+           )}
+           style={{ [sizeProp]: `${pct}%`, [startEdge]: 0 }}
+         />
+@@ -63,7 +67,7 @@ const StickyProgressBar: React.FC<StickyProgressBarProps> = ({
+             className={clsx(
+               'sticky-progress-tick absolute',
+               vertical ? 'left-0 right-0 h-px' : 'inset-y-0 w-px',
+-              isEink ? 'bg-current' : 'bg-current/40',
++              isEink ? 'bg-[#aaa] theme-dark:bg-[#666]' : 'bg-current/40',
+             )}
+             style={{ [startEdge]: `${tick * 100}%` }}
+           />
+diff --git a/apps/readest-app/src/app/reader/components/annotator/AnnotationRangeEditor.tsx b/apps/readest-app/src/app/reader/components/annotator/AnnotationRangeEditor.tsx
+index 84d325d..0c224e3 100644
+--- a/apps/readest-app/src/app/reader/components/annotator/AnnotationRangeEditor.tsx
++++ b/apps/readest-app/src/app/reader/components/annotator/AnnotationRangeEditor.tsx
+@@ -147,6 +147,19 @@ export const Handle: React.FC<HandleProps> = ({
+   );
+ };
+ 
++// A dragged point on the page as it is shown. Beside the page (the outer margin of two columns) is
++// its edge: past that, the document goes on with the next page's text, which isn't on the screen.
++// Once the page has turned into another chapter, it is the end of the text on that side.
++const onShownPage = (win: Window, point: Point): Point => {
++  const page = win.frameElement?.closest('#container')?.getBoundingClientRect();
++  const text = win.frameElement?.getBoundingClientRect();
++  if (!page?.width || !text?.width) return point;
++  const rtl = win.document.documentElement.dir === 'rtl';
++  if (text.right <= page.left + 1) return { x: text.right - 1, y: rtl ? page.top : page.bottom };
++  if (text.left >= page.right - 1) return { x: text.left + 1, y: rtl ? page.bottom : page.top };
++  return { x: Math.min(Math.max(point.x, page.left + 1), page.right - 1), y: point.y };
++};
++
+ interface AnnotationRangeEditorProps {
+   bookKey: string;
+   isVertical: boolean;
+@@ -157,6 +170,7 @@ interface AnnotationRangeEditorProps {
+   getAnnotationText: (range: Range) => Promise<string>;
+   setSelection: React.Dispatch<React.SetStateAction<TextSelection | null>>;
+   onStartEdit: () => void;
++  onEditing?: (editing: boolean) => void;
+   noteAutoTurnPoint: (point: Point | null) => void;
+   cancelAutoTurn: () => void;
+   onAutoTurn: (cb: () => void) => () => void;
+@@ -172,6 +186,7 @@ const AnnotationRangeEditor: React.FC<AnnotationRangeEditorProps> = ({
+   getAnnotationText,
+   setSelection,
+   onStartEdit,
++  onEditing,
+   noteAutoTurnPoint,
+   cancelAutoTurn,
+   onAutoTurn,
+@@ -221,6 +236,12 @@ const AnnotationRangeEditor: React.FC<AnnotationRangeEditorProps> = ({
+     }
+   }, [annotation, selection, isVertical, getHandlePositionsFromRange]);
+ 
++  // Told as the drag starts and ends, or when the editor goes away before that.
++  useEffect(() => {
++    onEditing?.(draggingHandle !== null);
++    return () => onEditing?.(false);
++  }, [draggingHandle, onEditing]);
++
+   useEffect(() => {
+     if (!handlePositions || draggingRef.current) return;
+     setTimeout(() => {
+@@ -241,7 +262,7 @@ const AnnotationRangeEditor: React.FC<AnnotationRangeEditorProps> = ({
+       const doc = anchor.node.ownerDocument;
+       const win = doc?.defaultView;
+       if (!doc || !win) return;
+-      const localPoint = win.frameElement ? toDocPoint(doc, point) : point;
++      const localPoint = win.frameElement ? toDocPoint(doc, onShownPage(win, point)) : point;
+       if (!localPoint) return;
+       const yBias = isVertical ? 0 : draggingRef.current === 'start' ? 2 : -2;
+       const built = rangeFromAnchorToPoint(
+diff --git a/apps/readest-app/src/app/reader/components/annotator/Annotator.tsx b/apps/readest-app/src/app/reader/components/annotator/Annotator.tsx
+index 2210260..395b4b4 100644
+--- a/apps/readest-app/src/app/reader/components/annotator/Annotator.tsx
++++ b/apps/readest-app/src/app/reader/components/annotator/Annotator.tsx
+@@ -158,6 +158,7 @@ import {
+   parseReadEraBackup,
+ } from '@/utils/readera';
+ import { convertReadEraDocToBookNotes } from '@/services/annotation/providers/readera';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ // Loaded when it opens: it brings the export templates (nunjucks) and the Notion client with it.
+ const ExportMarkdownDialog = dynamic(() => import('./ExportMarkdownDialog'), { ssr: false });
+@@ -1132,6 +1133,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+   }, [isSideBarVisible, handleDismissPopup]);
+ 
+   const lastRelocateStartRef = useRef<string | null>(null);
++  // A handle of a saved highlight is being dragged.
++  const isEditingRangeRef = useRef(false);
+   const onRelocate = (event: Event) => {
+     // A page turn or scroll moves the anchor out from under any open popup
+     // (including the note popup), so dismiss instead of leaving it floating
+@@ -1149,6 +1152,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+     lastRelocateStartRef.current = start;
+     if (!moved) return;
+     if (isTextSelected.current || isInstantAnnotating.current) return;
++    // The same for a handle of a saved highlight, dragged past the end of the page: a dismiss
++    // takes its editor away under the finger, and the new range with it.
++    if (isEditingRangeRef.current) return;
+     handleDismissPopup();
+   };
+ 
+@@ -1592,6 +1598,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+           handleTranslation();
+           break;
+         case 'tts':
++          if (!hasAudio()) { handleShowAnnotPopup(); break; } // set on another device
+           handleSpeakText(true);
+           break;
+         case 'share':
+@@ -2462,6 +2469,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+   const handleStartEditAnnotation = useCallback(() => {
+     setShowAnnotPopup(false);
+   }, []);
++  const handleEditingRange = useCallback((editing: boolean) => {
++    isEditingRangeRef.current = editing;
++  }, []);
+ 
+   // Keyboard shortcuts: trigger actions only if there's an active selection and popup hidden
+   useShortcuts(
+@@ -3358,6 +3368,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+           getAnnotationText={getAnnotationText}
+           setSelection={setSelection}
+           onStartEdit={handleStartEditAnnotation}
++          onEditing={handleEditingRange}
+           noteAutoTurnPoint={noteAutoTurnPoint}
+           cancelAutoTurn={cancelAutoTurn}
+           onAutoTurn={onAutoTurn}
 diff --git a/apps/readest-app/src/app/reader/components/annotator/HighlightOptions.tsx b/apps/readest-app/src/app/reader/components/annotator/HighlightOptions.tsx
 index 9ccb188..5496eb7 100644
 --- a/apps/readest-app/src/app/reader/components/annotator/HighlightOptions.tsx
@@ -470,11 +985,280 @@ index 4a295e8..0694dba 100644
                  : 'min-w-[60vw] max-w-[80vw] whitespace-normal break-words sm:min-w-40 sm:max-w-80',
                messageClass,
              )}
+diff --git a/apps/readest-app/src/components/settings/FontDropDown.tsx b/apps/readest-app/src/components/settings/FontDropDown.tsx
+index 1902636..e91854b 100644
+--- a/apps/readest-app/src/components/settings/FontDropDown.tsx
++++ b/apps/readest-app/src/components/settings/FontDropDown.tsx
+@@ -1,7 +1,7 @@
+ import clsx from 'clsx';
+-import React, { useMemo, useState } from 'react';
++import React, { useMemo, useRef, useState } from 'react';
+ import { FixedSizeList as List } from 'react-window';
+-import { FiChevronUp, FiChevronLeft } from 'react-icons/fi';
++import { FiChevronUp, FiChevronDown, FiChevronLeft } from 'react-icons/fi';
+ import { MdCheck } from 'react-icons/md';
+ import { useEnv } from '@/context/EnvContext';
+ import { useTranslation } from '@/hooks/useTranslation';
+@@ -59,7 +59,7 @@ const FontItem: React.FC<FontItemProps> = ({ index, style, data }) => {
+           )}
+         </span>
+         <span
+-          className='line-clamp-1 overflow-visible break-all leading-loose'
++          className='overflow-hidden text-ellipsis whitespace-nowrap leading-loose'
+           style={{ fontFamily: onGetFontFamily(option.option, family) }}
+           title={option.label || option.option}
+         >
+@@ -84,6 +84,8 @@ const FontDropdown: React.FC<DropdownProps> = ({
+   const allOptions = [...options, ...(moreOptions ?? [])];
+   const selectedOption = allOptions.find((option) => option.option === selected) ?? allOptions[0]!;
+   const [query, setQuery] = useState('');
++  const [below, setBelow] = useState(false);
++  const wasOpen = useRef(false);
+ 
+   const ITEM_HEIGHT = 40;
+   const MAX_HEIGHT = 320;
+@@ -106,13 +108,17 @@ const FontDropdown: React.FC<DropdownProps> = ({
+     () => ({
+       options: matches,
+       selected,
+-      onSelect,
++      onSelect: (option: string) => {
++        onSelect(option);
++        // A choice closes the list, as in a select.
++        if (!moreOptions?.length) (document.activeElement as HTMLElement | null)?.blur();
++      },
+       onGetFontFamily,
+       family: family ?? '',
+       iconSize,
+       appService,
+     }),
+-    [matches, selected, onSelect, onGetFontFamily, family, iconSize, appService],
++    [matches, selected, onSelect, moreOptions, onGetFontFamily, family, iconSize, appService],
+   );
+ 
+   const moreListData = useMemo(
+@@ -127,9 +133,39 @@ const FontDropdown: React.FC<DropdownProps> = ({
+     [moreOptions, selected, onSelect, onGetFontFamily, family, iconSize],
+   );
+ 
++  // Without system fonts the list opens below its button, as a select does, or above it if only
++  // there it stays inside the box of settings.
++  const place = (button: HTMLElement) => {
++    const at = button.getBoundingClientRect();
++    const height = listHeight + (searchable ? 60 : 0) + 8;
++    const room = (within: string) => {
++      const box = button.closest(within)?.getBoundingClientRect();
++      return [!!box && at.bottom + height <= box.bottom, !!box && at.top - height >= box.top];
++    };
++    const [below, above] = room('.divide-y');
++    const [belowSeen, aboveSeen] = room('.overflow-y-auto, .modal-box');
++    setBelow(!moreOptions?.length && !!belowSeen && (!!below || !above || !aboveSeen));
++  };
++
++  // Nothing to choose from: the name alone.
++  if (allOptions.length < 2)
++    return (
++      <span
++        className='block max-w-[40vw] overflow-hidden text-ellipsis whitespace-nowrap text-sm sm:max-w-60'
++        style={{ fontFamily: onGetFontFamily(selectedOption.option, family ?? '') }}
++      >
++        {selectedOption.label}
++      </span>
++    );
++
+   return (
+     <div
+-      className='dropdown dropdown-top'
++      className={clsx('dropdown', !below && 'dropdown-top')}
++      // The list is open while it or its button has the focus. A press on the button of an open list
++      // lands here, takes the focus away and so closes it: its click must not open it again.
++      onPointerDownCapture={(e) => {
++        wasOpen.current = e.currentTarget.contains(document.activeElement);
++      }}
+       onBlur={(e) => {
+         if (!e.currentTarget.contains(e.relatedTarget)) setQuery('');
+       }}
+@@ -137,26 +173,38 @@ const FontDropdown: React.FC<DropdownProps> = ({
+       <button
+         tabIndex={0}
+         className='btn btn-sm eink-bordered flex items-center px-[10px] font-normal normal-case sm:px-[20px]'
+-        onClick={(e) => e.currentTarget.focus()}
++        onPointerDown={(e) => place(e.currentTarget)}
++        onClick={(e) => {
++          if (wasOpen.current) e.currentTarget.blur();
++          else e.currentTarget.focus();
++          wasOpen.current = false;
++        }}
+       >
+         <div className='flex items-center gap-x-1'>
+           <span
+-            className='line-clamp-1 break-all leading-loose'
++            className='block max-w-[40vw] overflow-hidden text-ellipsis whitespace-nowrap leading-loose sm:max-w-60'
+             style={{
+               fontFamily: onGetFontFamily(selectedOption.option, family ?? ''),
+             }}
+           >
+             {selectedOption.label}
+           </span>
+-          <FiChevronUp size={iconSize} />
++          {moreOptions?.length ? (
++            <FiChevronUp size={iconSize} />
++          ) : (
++            <FiChevronDown size={iconSize} />
++          )}
+         </div>
+       </button>
+       <ul
+         role='listbox'
+         tabIndex={0}
+         className={clsx(
+-          'dropdown-content bgcolor-base-200 eink-bordered no-triangle menu rounded-box absolute z-[1] mt-4 shadow-sm',
+-          'end-[-32px] w-[46vw] px-0! sm:end-0 sm:w-44',
++          'dropdown-content bgcolor-base-200 eink-bordered no-triangle menu rounded-box absolute z-[1] shadow-sm',
++          below ? 'mt-0.5' : 'mt-4',
++          'end-0 w-[46vw] min-w-full px-0! sm:w-48',
++          // As high as whole rows of the page, so that it covers none of them by half.
++          searchable ? '' : 'eink:py-0!',
+           moreOptions?.length ? '' : 'inline overflow-hidden',
+         )}
+       >
+diff --git a/apps/readest-app/src/components/settings/FontPanel.tsx b/apps/readest-app/src/components/settings/FontPanel.tsx
+index 901f64f..39d4084 100644
+--- a/apps/readest-app/src/components/settings/FontPanel.tsx
++++ b/apps/readest-app/src/components/settings/FontPanel.tsx
+@@ -47,6 +47,13 @@ const genCJKFontsList = (sysFonts: string[]) => {
+     .sort((a, b) => a.localeCompare(b));
+ };
+ 
++declare global {
++  interface Window {
++    /** Readest Lite: the fonts it was started with. It loads no others but custom fonts. */
++    __BLITZ_FONTS?: Record<'serif' | 'sans' | 'mono', string[]>;
++  }
++}
++
+ const isSymbolicFontName = (font: string) =>
+   /emoji|icons|symbol|dingbats|ornaments|webdings|wingdings|miuiex/i.test(font);
+ 
+@@ -158,6 +165,27 @@ const FontPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
+     return genCJKFontsList([...customFonts, ...sysFonts]);
+   });
+ 
++  // Readest Lite takes no fonts from the web and has no system fonts: only those that work are
++  // listed. A chosen one that isn't there stays chosen (it may work on another device), but the
++  // list shows the font that is drawn for it.
++  const ownFonts = window.__BLITZ_FONTS;
++  const ownFontsOf = (group: 'serif' | 'sans' | 'mono') =>
++    ownFonts?.[group].length ? ownFonts[group] : (ownFonts?.sans ?? []);
++  const isOwnFont = (font: string) =>
++    [customFonts, ownFonts?.serif, ownFonts?.sans, ownFonts?.mono].some((l) => l?.includes(font));
++  const fontsFor = (group: 'serif' | 'sans' | 'mono', listed: string[]) => [
++    ...customFonts,
++    ...(ownFonts ? ownFontsOf(group) : listed),
++  ];
++  const shownFont = (group: 'serif' | 'sans' | 'mono', chosen: string) => {
++    if (!ownFonts || isOwnFont(chosen)) return chosen;
++    // The books' font lists go on with these (utils/style.ts), then with the generic family.
++    const next = { serif: SERIF_FONTS, sans: SANS_SERIF_FONTS, mono: MONOSPACE_FONTS }[group];
++    return next.find(isOwnFont) ?? ownFontsOf(group)[0] ?? chosen;
++  };
++  const moreFonts = ownFonts ? undefined : sysFonts;
++  const shownCJKFonts = ownFonts ? CJKFonts.filter(isOwnFont) : CJKFonts;
++
+   const resetToDefaults = useResetViewSettings();
+ 
+   const handleReset = () => {
+@@ -379,13 +407,12 @@ const FontPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
+           <FontFace
+             family='serif'
+             label={_('Serif Font')}
+-            options={[
+-              ...customFonts,
++            options={fontsFor('serif', [
+               ...SERIF_FONTS.filter(filterNonFreeFonts),
+               ...CJK_SERIF_FONTS,
+-            ]}
+-            moreOptions={sysFonts}
+-            selected={serifFont}
++            ])}
++            moreOptions={moreFonts}
++            selected={shownFont('serif', serifFont)}
+             onSelect={setSerifFont}
+             data-setting-id='settings.font.serifFont'
+           />
+@@ -393,13 +420,12 @@ const FontPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
+           <FontFace
+             family='sans-serif'
+             label={_('Sans-Serif Font')}
+-            options={[
+-              ...customFonts,
++            options={fontsFor('sans', [
+               ...SANS_SERIF_FONTS.filter(filterNonFreeFonts),
+               ...CJK_SANS_SERIF_FONTS,
+-            ]}
+-            moreOptions={sysFonts}
+-            selected={sansSerifFont}
++            ])}
++            moreOptions={moreFonts}
++            selected={shownFont('sans', sansSerifFont)}
+             onSelect={setSansSerifFont}
+             data-setting-id='settings.font.sansSerifFont'
+           />
+@@ -407,9 +433,9 @@ const FontPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
+           <FontFace
+             family='monospace'
+             label={_('Monospace Font')}
+-            options={[...customFonts, ...MONOSPACE_FONTS]}
+-            moreOptions={sysFonts}
+-            selected={monospaceFont}
++            options={fontsFor('mono', MONOSPACE_FONTS)}
++            moreOptions={moreFonts}
++            selected={shownFont('mono', monospaceFont)}
+             onSelect={setMonospaceFont}
+             data-setting-id='settings.font.monospaceFont'
+           />
+@@ -417,12 +443,12 @@ const FontPanel: React.FC<SettingsPanelPanelProp> = ({ bookKey, onRegisterReset
+         </div>
+       </BoxedList>
+ 
+-      {(isCJKEnv() || view?.language.isCJK) && (
++      {(isCJKEnv() || view?.language.isCJK) && shownCJKFonts.length > 0 && (
+         <BoxedList title={_('CJK Font')}>
+           <FontFace
+             family='serif'
+             label={_('CJK Font')}
+-            options={CJKFonts}
++            options={shownCJKFonts}
+             selected={defaultCJKFont}
+             onSelect={setDefaultCJKFont}
+             data-setting-id='settings.font.cjkFont'
 diff --git a/apps/readest-app/src/components/settings/SettingsDialog.tsx b/apps/readest-app/src/components/settings/SettingsDialog.tsx
-index dd053d9..12f862f 100644
+index dd053d9..ff93450 100644
 --- a/apps/readest-app/src/components/settings/SettingsDialog.tsx
 +++ b/apps/readest-app/src/components/settings/SettingsDialog.tsx
-@@ -497,6 +497,8 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
+@@ -33,6 +33,7 @@ import {
+   stepBackSettingsSubPage,
+   trackSettingsScroll,
+ } from './settingsSubPageBack';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ export type SettingsPanelType =
+   | 'Font'
+@@ -126,11 +127,13 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
+       label: _('AI Assistant'),
+       disabled: process.env.NODE_ENV === 'production',
+     },
++    ...(!hasAudio() ? [] : [
+     {
+       tab: 'TTS',
+       icon: PiSpeakerHigh,
+       label: _('TTS'),
+     },
++    ]),
+     {
+       tab: 'Custom',
+       icon: IoAccessibilityOutline,
+@@ -497,6 +500,8 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
        bgClassName={bookKey ? 'sm:bg-black/20!' : 'sm:bg-black/50!'}
        boxClassName={clsx(
          'sm:min-w-[520px] overflow-hidden not-eink:bg-base-200',
@@ -483,7 +1267,7 @@ index dd053d9..12f862f 100644
          appService?.isMobile && 'sm:max-w-[90%] sm:w-3/4',
        )}
        snapHeight={appService?.isMobile ? 0.7 : undefined}
-@@ -582,6 +584,7 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
+@@ -582,6 +587,7 @@ const SettingsDialog: React.FC<{ bookKey: string }> = ({ bookKey }) => {
            ref={panelRef}
            role='group'
            aria-label={`${_(currentPanel?.label || '')} - ${_('Settings')}`}
@@ -491,6 +1275,50 @@ index dd053d9..12f862f 100644
          >
            {activePanel === 'Font' && (
              <FontPanel
+diff --git a/apps/readest-app/src/components/settings/theme/ColorInput.tsx b/apps/readest-app/src/components/settings/theme/ColorInput.tsx
+index c1ee89b..06a5eaf 100644
+--- a/apps/readest-app/src/components/settings/theme/ColorInput.tsx
++++ b/apps/readest-app/src/components/settings/theme/ColorInput.tsx
+@@ -50,7 +50,8 @@ const ColorInput: React.FC<ColorInputProps> = ({
+ 
+   useEffect(() => {
+     function handleClickOutside(event: MouseEvent) {
+-      if (pickerRef.current && !pickerRef.current.contains(event.target as Node)) {
++      // A press on the picker's own buttons is theirs: closed here, their click would open it again.
++      if (pickerRef.current && !pickerRef.current.parentElement?.contains(event.target as Node)) {
+         setIsOpen(false);
+         // Picker close = "user is done choosing" — emit commit so callers
+         // can run auto-save logic (e.g. pin to a Quick Colors palette).
+@@ -65,6 +66,11 @@ const ColorInput: React.FC<ColorInputProps> = ({
+     return () => document.removeEventListener('mousedown', handleClickOutside);
+   }, [isOpen, onCommit]);
+ 
++  const toggle = () => {
++    if (isOpen) onCommit?.();
++    setIsOpen(!isOpen);
++  };
++
+   const handlePickerChange = (colorResultHex: string) => {
+     onChange(colorResultHex);
+   };
+@@ -130,7 +136,7 @@ const ColorInput: React.FC<ColorInputProps> = ({
+     <div className='relative flex items-center gap-1.5'>
+       <button
+         type='button'
+-        onClick={() => setIsOpen(!isOpen)}
++        onClick={toggle}
+         className='border-base-300 focus-visible:ring-base-content/20 focus-visible:ring-offset-base-100 h-7 w-7 rounded-full border-2 shadow-xs transition-transform hover:scale-110 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-1'
+         style={{ backgroundColor: value }}
+         aria-label={label || 'Choose color'}
+@@ -139,7 +145,7 @@ const ColorInput: React.FC<ColorInputProps> = ({
+       {showPickerIcon && (
+         <button
+           type='button'
+-          onClick={() => setIsOpen(!isOpen)}
++          onClick={toggle}
+           className='text-base-content/60 hover:bg-base-200 hover:text-base-content focus-visible:ring-base-content/15 inline-flex h-7 w-7 items-center justify-center rounded-md transition-colors duration-150 focus-visible:outline-hidden focus-visible:ring-2'
+           aria-label={label || 'Choose color'}
+           title={label || 'Choose color'}
 diff --git a/apps/readest-app/src/hooks/useTheme.ts b/apps/readest-app/src/hooks/useTheme.ts
 index e2a5532..2b925b1 100644
 --- a/apps/readest-app/src/hooks/useTheme.ts
@@ -520,10 +1348,36 @@ index e2a5532..2b925b1 100644
      highlightOpacity,
      updateAppTheme,
 diff --git a/apps/readest-app/src/services/constants.ts b/apps/readest-app/src/services/constants.ts
-index 25cfb22..ab76405 100644
+index 25cfb22..2c534d5 100644
 --- a/apps/readest-app/src/services/constants.ts
 +++ b/apps/readest-app/src/services/constants.ts
-@@ -381,6 +381,25 @@ export const HIGHLIGHT_COLOR_HEX: Record<HighlightColor, string> = {
+@@ -55,6 +55,7 @@ import {
+ } from './handwriting/model';
+ import { DEFAULT_ANNOTATION_TOOLBAR_ITEMS } from '@/utils/annotationToolbar';
+ import { DEFAULT_PARAGRAPH_GAP_SEC, DEFAULT_SENTENCE_GAP_SEC } from './tts/gap';
++import { hasAudio } from '@/utils/deviceAudio';
+ 
+ export const DATA_SUBDIR = 'Readest';
+ export const LOCAL_BOOKS_SUBDIR = `${DATA_SUBDIR}/Books`;
+@@ -91,7 +92,7 @@ export const SUPPORTED_BOOK_EXTS = [
+   'rtf',
+   // An audiobook: importBook reads its tags, and it plays in the player (#9153).
+   'm4b',
+-];
++].filter((ext) => ext !== 'm4b' || hasAudio());
+ export const BOOK_ACCEPT_FORMATS = SUPPORTED_BOOK_EXTS.map((ext) => `.${ext}`).join(', ');
+ export const BOOK_UNGROUPED_NAME = '';
+ export const BOOK_UNGROUPED_ID = '';
+@@ -289,7 +290,7 @@ export const DEFAULT_SYSTEM_SETTINGS: Partial<SystemSettings> = {
+   },
+   gamepadEnabled: true,
+   reverseWheelPaging: false,
+-  hideBookshelfPageButtons: true,
++  hideBookshelfPager: false,
+   openLastBooks: false,
+   lastOpenBooks: [],
+   autoImportBooksOnOpen: false,
+@@ -381,6 +382,25 @@ export const HIGHLIGHT_COLOR_HEX: Record<HighlightColor, string> = {
    violet: '#a78bfa', // violet-400
  };
  
@@ -550,10 +1404,10 @@ index 25cfb22..ab76405 100644
    transparent: '#00000000',
    yellow: '#facc15',
 diff --git a/apps/readest-app/src/styles/globals.css b/apps/readest-app/src/styles/globals.css
-index 6750f1d..1b9b47e 100644
+index 6750f1d..73e3ed6 100644
 --- a/apps/readest-app/src/styles/globals.css
 +++ b/apps/readest-app/src/styles/globals.css
-@@ -1301,6 +1301,25 @@
+@@ -1301,11 +1301,43 @@
      background-color: var(--color-base-100) !important;
    }
  
@@ -579,10 +1433,34 @@ index 6750f1d..1b9b47e 100644
    [data-eink='true'] .bookitem-main,
    [data-eink='true'] .groupitem-main {
      border: 1px solid var(--color-base-content) !important;
-@@ -1977,3 +1996,93 @@
+   }
+ 
++  /* One outline around a cover and what is attached to it. */
++  .compact-cover :is(.bookitem-main, .bookitem-main .fallback-cover) {
++    border-width: 0 !important;
++  }
++  .compact-cover .bookitem-main .fallback-cover-title {
++    font-size: 14px;
++  }
++  .compact-cover :is(.bookitem-main, .bookitem-main :is(.cover-image, .fallback-cover)) {
++    /* Inside the corners of the outline, and square at the bar. */
++    border-radius: 3px 3px 0 0;
++    box-shadow: none;
++  }
++
+   [data-eink='true'] .popup-container {
+     border: 1px solid var(--color-base-content) !important;
+     background-color: var(--color-base-100) !important;
+@@ -1977,3 +2009,99 @@
      block-size: auto;
    }
  }
++
++/* The contents of a book beside it, on e-ink: rows as close as those of Settings below. */
++[data-eink='true'] .toc-list [role='treeitem'] {
++  padding-block: 0.375rem;
++  line-height: 1.2;
++}
 +
 +/* Settings on e-ink: more of a page at a time beats air between its rows, since scrolling is slow
 +   there. A row is 40px instead of 56px, still taller than the controls in it, and the sections
@@ -674,10 +1552,62 @@ index 6750f1d..1b9b47e 100644
 +  }
 +}
 diff --git a/apps/readest-app/src/utils/style.ts b/apps/readest-app/src/utils/style.ts
-index fa75769..97fab59 100644
+index fa75769..a288f73 100644
 --- a/apps/readest-app/src/utils/style.ts
 +++ b/apps/readest-app/src/utils/style.ts
-@@ -2617,14 +2617,21 @@ export const getOverlayerBlendMode = ({
+@@ -1019,6 +1019,17 @@ const getParagraphLayoutStyles = (
+     ${!vertical && overrideLayout ? `margin-top: ${paragraphMargin}em !important;` : ''}
+     ${!vertical && overrideLayout ? `margin-bottom: ${paragraphMargin}em !important;` : ''}
+   }
++  /* Marked by applyMainTextMark. A converted book can hold a heading's words in a blockquote too. */
++  ${
++    !vertical && overrideLayout
++      ? `[${MAIN_TEXT_ATTRIBUTE}], :is(h1, h2, h3, h4, h5, h6) blockquote {
++    margin-inline: 0 !important;
++    padding-inline: 0 !important;
++    width: auto !important;
++    max-width: none !important;
++  }`
++      : ''
++  }
+   p > font:only-child { 
+     display: flow-root; 
+   }
+@@ -2100,6 +2111,33 @@ export const applyNamespacedAttributes = (document: Document) => {
+   }
+ };
+ 
++const MAIN_TEXT_ATTRIBUTE = 'data-main-text';
++
++/**
++ * Marks the blocks that hold most of a section's text, for Override Book Layout. An indent they all share is
++ * the book's page layout, and with one on the left only the page stood off center. An indent that fewer have,
++ * like a quote's, means something and stays. So do lists, whose markers stand in theirs.
++ */
++export const applyMainTextMark = (document: Document) => {
++  const { body } = document;
++  const total = body?.textContent?.length ?? 0;
++  if (total < 500) return;
++  const kinds = new Map<string, { elements: Element[]; length: number }>();
++  for (const el of [
++    body,
++    ...body.querySelectorAll('div, section, article, main, blockquote, dl, dd, p'),
++  ]) {
++    const kind = [el.localName, el.getAttribute('class'), el.getAttribute('style')].join('|');
++    const same = kinds.get(kind) ?? { elements: [], length: 0 };
++    if (!same.elements.at(-1)?.contains(el)) same.length += el.textContent?.length ?? 0;
++    same.elements.push(el);
++    kinds.set(kind, same);
++  }
++  for (const { elements, length } of kinds.values()) {
++    if (length > total / 2) elements.forEach((el) => el.setAttribute(MAIN_TEXT_ATTRIBUTE, ''));
++  }
++};
++
+ /**
+  * Mirror the top document's `data-eink` onto the book document so a user
+  * stylesheet can branch on screen type (#5795). `userStylesheet` is in
+@@ -2617,14 +2655,21 @@ export const getOverlayerBlendMode = ({
    return isDarkPage ? 'screen' : 'multiply';
  };
  

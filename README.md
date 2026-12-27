@@ -11,17 +11,18 @@ A port of Readest Lite to reMarkable tablets. [Readest](https://github.com/reade
 
 Taken in an emulator at the Move's screen size. Colors are softer on the device.
 
-| Library | Menus | Contents | Text size and spacing |
+| Library | Library, Compact | Menus | Contents |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/images/library.png" alt="Library"> | <img src="docs/images/menus.png" alt="Menus"> | <img src="docs/images/contents.png" alt="Contents"> | <img src="docs/images/font.png" alt="Text size and spacing"> |
+| <img src="docs/images/library.png" alt="Library"> | <img src="docs/images/compact.png" alt="Library, Compact"> | <img src="docs/images/menus.png" alt="Menus"> | <img src="docs/images/contents.png" alt="Contents"> |
 
-| Text selection | Highlights | Two columns | Settings |
+| Text selection | Highlights | Two columns | Fonts |
 | :---: | :---: | :---: | :---: |
-| <img src="docs/images/selection.png" alt="Text selection"> | <img src="docs/images/highlights.png" alt="Highlights"> | <img src="docs/images/two-columns.png" alt="Two columns"> | <img src="docs/images/settings.png" alt="Settings"> |
+| <img src="docs/images/selection.png" alt="Text selection"> | <img src="docs/images/highlights.png" alt="Highlights"> | <img src="docs/images/two-columns.png" alt="Two columns"> | <img src="docs/images/settings.png" alt="Fonts"> |
 
 ## Features
 
 - Reads EPUB files, with adjustable fonts and margins, in one or two columns.
+- Shows the library in pages of whole covers.
 - Syncs books, reading position, highlights, and notes with Readest, in both directions.
 - Highlights in five colors with a finger or the pen. Black and white on the reMarkable 1 and 2.
 - Turns Wi-Fi on to sync and off again afterwards. Page turns never turn it on. Flight mode is respected.
@@ -33,7 +34,7 @@ PDF files and handwriting are not supported. See [known gaps](docs/known-gaps.md
 
 | Tablet | Status |
 | --- | --- |
-| reMarkable Paper Pro Move ("Move" below) | Version 0.1.3 was tested on the device, OS 3.29. A test build of 0.1.7 was tried on the device. |
+| reMarkable Paper Pro Move ("Move" below) | Version 0.1.3 was tested on the device, OS 3.29. An earlier test build of 0.1.8 was checked on the device. |
 | reMarkable Paper Pro | Version 0.1.3 was tested on the device, OS 3.29. A test build of 0.1.7 was tried on the device. |
 | reMarkable 2 | Not tested on a device. Version 0.1.3 was tested in an emulator. Later versions are built, but not tested. |
 | reMarkable 1 | Not tested on a device. Version 0.1.3 was tested in an emulator. Later versions are built, but not tested. |

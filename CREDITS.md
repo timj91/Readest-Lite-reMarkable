@@ -38,7 +38,7 @@ Portions of this software are copyright The FreeType Project. All rights reserve
 
 ## Fonts
 
-Noto Sans, Noto Serif, EB Garamond, and Inter, under the SIL Open Font License 1.1.
+Noto Sans, Noto Sans Mono, Noto Serif, EB Garamond, Libron, Sourcerer, Roboto, Open Sans, and Inter, under the SIL Open Font License 1.1. Their copyright notices and the license are in [`package/fonts/LICENSES.txt`](package/fonts/LICENSES.txt).
 
 ## Books in the screenshots and tests
 

@@ -1,5 +1,5 @@
 """Makes what the tests start from, in LITE_OUT/fixtures: sample books and data folders."""
-import colorsys, hashlib, io, json, os, random, shutil, zipfile
+import colorsys, glob, hashlib, io, json, os, random, shutil, zipfile
 from PIL import Image, ImageDraw, ImageFont
 import standin as S
 
@@ -26,6 +26,16 @@ def epub(path, i, name=None, paragraphs=60):
         z.writestr('a.xhtml', x + f'<html {ns}><head><title>{t}</title></head><body><h1>Chapter 1</h1>{body}</body></html>')
         z.writestr('c.png', cover.getvalue())
     return cover.getvalue()
+
+def styled(path, css, body):
+    """A book of one chapter with this style and text."""
+    epub(path, 0, 'Style Sample'); tmp = path + '.new'
+    with zipfile.ZipFile(path) as old, zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as new:
+        for i in old.infolist():
+            page = old.read(i)
+            if i.filename == 'a.xhtml': page = (page.decode().split('</head>')[0] + f'<style>{css}</style></head><body>{body}</body></html>').encode()
+            new.writestr(i, page)
+    os.replace(tmp, path); return path
 
 def seeded(n):
     """A data folder with n books already in the library, `home-n`."""
@@ -59,3 +69,24 @@ def moby(name, **view):
     S.edit(S.settings_path(d), lambda j: j['globalViewSettings'].update(view))
     S.edit(S.config(d), lambda j: j.update(progress=[22, 872], location=CH1))
     return d
+
+SPECIMEN = ('Whale 1851 QR', 'Ishmael, 27 & Queequeg')
+
+def specimen(path):
+    """A book that opens with the two lines in regular, bold, italic, bold italic and code."""
+    epub(path, 0, 'Font Sample'); tmp = path + '.new'
+    line = ''.join(f'<span style="display: inline-block; white-space: nowrap; margin-right: 1em; font-variant-ligatures: none">{t.replace("&", "&amp;")}</span>' for t in SPECIMEN)
+    lines = ''.join(f'<p class="specimen">{a}{line}{b}</p>' for a, b in (('', ''), ('<b>', '</b>'), ('<i>', '</i>'), ('<b><i>', '</i></b>'), ('<code>', '</code>')))
+    with zipfile.ZipFile(path) as old, zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as new:
+        for i in old.infolist(): new.writestr(i, old.read(i).replace(b'</h1>', b'</h1>' + lines.encode()))
+    os.replace(tmp, path); return path
+
+def grouped(name, **settings):
+    """The 461 books, 174 of them in one group, 40 in three others, and two under way."""
+    d = fresh('461', name); lib = glob.glob(d + '/**/Books/library.json', recursive=True, include_hidden=True)[0]
+    def group(books):
+        for i, b in enumerate(reversed(books)):   # the newest, so that the groups stand first
+            g = 'Biblical Studies' if i < 174 else ('History', 'Poetry', 'Travel')[i % 3] if i < 214 else ''
+            if g: b.update(groupName=g, groupId=hashlib.md5(g.encode()).hexdigest()[:7])
+            if i in (300, 301): b.update(progress=[2, 6])
+    S.edit(lib, group); S.edit(S.settings_path(d), lambda j: j.update(settings)); return d

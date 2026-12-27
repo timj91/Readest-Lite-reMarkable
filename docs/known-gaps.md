@@ -3,7 +3,7 @@
 ## Not supported
 
 - PDF files.
-- Read Aloud.
+- Audio, Read Aloud, and audiobooks.
 - Handwriting. The pen only selects and highlights.
 - Page rotation.
 - Typing on a Type Folio. Its page and arrow keys turn pages.
@@ -18,8 +18,10 @@
 - The tablet's Wi-Fi switch may show the wrong state while the app has Wi-Fi on.
 - A quick flick can be ignored while the app is busy. The next one works.
 - On the Move, two long page titles in Settings, such as "Behavior > Customize Toolbar", are cut off.
-- After a flick, a large library sometimes goes back to its top. This was seen on a Paper Pro. The cause is known: the movement after a flick turns around when the app takes longer than a third of a second to draw one picture. A fix is being tested.
-- After a selection is closed, one or two rows of pixels at the top of an "f" can be missing until the next page turn.
+- Long titles in the library are cut off without a "…".
+- A highlight ends at the end of its chapter.
+- A long press on a full stop or a comma selects nothing. If the finger moves on from there, the page can turn.
+- After a selection is closed, the faint edge of a letter can be missing until the next page turn. It is one pixel wide.
 - If the tablet's storage is full, changes made since the last successful save are lost when the app closes, without a message. Earlier data is kept.
 - If the battery runs out during a sync, Wi-Fi may stay on.
 

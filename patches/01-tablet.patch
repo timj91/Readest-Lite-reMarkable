@@ -25,11 +25,216 @@ index 1f8bd01..15a0197 100644
  | `BLITZ_TAURI_WM_NAME` | The X11 window's title instead of the app's (Kindle's window manager places windows by title) |
  | `BLITZ_TAURI_OUT=DIR` | Write each frame as `DIR/<label>-NNN.pgm` |
  | `BLITZ_TAURI_SIZE=WxH`, `BLITZ_TAURI_SCALE` | Viewport in device pixels (default 1236x1648, a Paperwhite 5) and scale (2.5) |
+diff --git a/apps/readest-lite/crates/anyrender_cairo/src/lib.rs b/apps/readest-lite/crates/anyrender_cairo/src/lib.rs
+index f8cb90c..b2adaa1 100644
+--- a/apps/readest-lite/crates/anyrender_cairo/src/lib.rs
++++ b/apps/readest-lite/crates/anyrender_cairo/src/lib.rs
+@@ -310,7 +310,13 @@ fn font_options(hint: bool) -> cairo::FontOptions {
+     } else {
+         cairo::HintStyle::None
+     });
+-    opts.set_hint_metrics(cairo::HintMetrics::Off);
++    // Without them cairo sizes a hinted glyph by its unhinted outline, and a clip can cut its top row.
++    // Only its box comes from them: the text's layout places each glyph.
++    opts.set_hint_metrics(if hint {
++        cairo::HintMetrics::On
++    } else {
++        cairo::HintMetrics::Off
++    });
+     opts
+ }
+ 
+diff --git a/apps/readest-lite/crates/anyrender_cairo/tests/hinted_clip.rs b/apps/readest-lite/crates/anyrender_cairo/tests/hinted_clip.rs
+new file mode 100644
+index 0000000..74ebe86
+--- /dev/null
++++ b/apps/readest-lite/crates/anyrender_cairo/tests/hinted_clip.rs
+@@ -0,0 +1,49 @@
++//! A hinted glyph can be a row taller than its outline. Drawn inside a clip that ends in the text,
++//! as when a part of the page is repainted, it keeps that row.
++
++use anyrender::{Glyph, PaintScene as _};
++use anyrender_cairo::{Caches, CairoScene};
++use peniko::{Blob, Color, Fill, FontData, kurbo::{Affine, Rect}};
++
++/// The left 60 columns of "abab" on white, drawn whole or inside a clip that ends there.
++fn drawn(size: f32, clip: bool) -> Vec<u8> {
++    let font = include_bytes!("../../tauri-runtime-blitz/tests/fixtures/fallback/DejaVuSerif-ab.ttf");
++    let font = FontData::new(Blob::new(std::sync::Arc::new(font.to_vec())), 0);
++    let mut surface = cairo::ImageSurface::create(cairo::Format::Rgb24, 200, 60).unwrap();
++    let mut caches = Caches::new();
++    {
++        let cr = cairo::Context::new(&surface).unwrap();
++        let mut scene = CairoScene::new(cr, &mut caches);
++        let all = Rect::new(0.0, 0.0, 200.0, 60.0);
++        scene.fill(Fill::NonZero, Affine::IDENTITY, Color::WHITE, None, &all);
++        if clip {
++            scene.push_clip_layer(Fill::NonZero, Affine::IDENTITY, &Rect::new(0.0, 0.0, 60.0, 60.0));
++        }
++        let abab = [1, 2, 1, 2].into_iter().zip([5.0, 27.0, 49.0, 71.0]);
++        scene.draw_glyphs(
++            &font,
++            size,
++            true,
++            &[],
++            Default::default(),
++            Fill::NonZero,
++            Color::BLACK,
++            1.0,
++            Affine::IDENTITY,
++            None,
++            abab.map(|(id, x)| Glyph { id, x, y: 45.0 }),
++        );
++        if clip {
++            scene.pop_layer();
++        }
++    }
++    surface.flush();
++    surface.data().unwrap().chunks(200 * 4).flat_map(|row| row[..60 * 4].to_vec()).collect()
++}
++
++#[test]
++fn a_clip_takes_no_row_off_a_hinted_glyph() {
++    let sizes = (24..100).map(|n| n as f32 / 2.0);
++    let cut: Vec<_> = sizes.filter(|&s| drawn(s, true) != drawn(s, false)).collect();
++    assert!(cut.is_empty(), "cut at these sizes: {cut:?}");
++}
 diff --git a/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js b/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js
-index 11930cb..95aef62 100644
+index 11930cb..9adfec1 100644
 --- a/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js
 +++ b/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js
-@@ -1352,11 +1352,15 @@
+@@ -371,16 +371,19 @@
+   class EventTarget {
+     addEventListener(type, cb, opts) {
+       if (!cb) return;
++      // Called without its object, as react-colorful calls it, it acts on the window.
++      const self = this ?? globalThis;
+       const capture = typeof opts === 'boolean' ? opts : !!(opts && opts.capture);
+       const once = !!(opts && typeof opts === 'object' && opts.once);
+-      const map = this._listeners || (this._listeners = Object.create(null));
++      const map = self._listeners || (self._listeners = Object.create(null));
+       const list = map[type] || (map[type] = []);
+       if (!list.some((l) => l.cb === cb && l.capture === capture)) list.push({ cb, capture, once });
+     }
+     removeEventListener(type, cb, opts) {
++      const self = this ?? globalThis;
+       const capture = typeof opts === 'boolean' ? opts : !!(opts && opts.capture);
+-      const list = this._listeners && this._listeners[type];
+-      if (list) this._listeners[type] = list.filter((l) => !(l.cb === cb && l.capture === capture));
++      const list = self._listeners && self._listeners[type];
++      if (list) self._listeners[type] = list.filter((l) => !(l.cb === cb && l.capture === capture));
+     }
+     dispatchEvent(ev) {
+       const path = [];
+@@ -476,6 +479,8 @@
+       else if (undo.changed)
+         for (const type of ['input', 'change'])
+           box.dispatchEvent(new Event(type, { bubbles: true, composed: type === 'input' }));
++    } else if (act?.localName === 'select' && ev.isTrusted && !ev.defaultPrevented) {
++      openPicker(act);
+     } else if (act?.localName === 'label' && !ev.defaultPrevented) {
+       const control = labelControl(act);
+       if (control && checkable(control) && !control.disabled) {
+@@ -534,6 +539,98 @@
+       'button, input:not([type="hidden" i]), meter, output, progress, select, textarea',
+     );
+   }
++  // A tap on a select opens the list of its options, which a browser draws itself. The list lies in a
++  // layer over the page, so a tap beside it closes it and does nothing else. It goes into the select's
++  // own dialog, which may lie over the rest of the page, in the page's colors and font.
++  const PICKER_MARGIN = 8;
++  function openPicker(select) {
++    const doc = docOf(select);
++    const all = [...select.options];
++    const options = all.filter((o) => !o.hidden);
++    if (select.disabled || select.multiple || !options.length) return;
++    const make = (parent, css) => {
++      const el = doc.createElement('div');
++      el.style.cssText = css;
++      parent?.appendChild(el);
++      return el;
++    };
++    const layer = make(null, 'position:fixed;inset:0;z-index:2147483647');
++    layer.className = 'lite-select-picker';
++    const list = make(
++      layer,
++      'position:absolute;top:0;left:0;box-sizing:border-box;max-width:calc(100% - 16px);' +
++        'overflow-x:hidden;overflow-y:auto;padding:4px 0;border:1px solid;border-radius:8px;' +
++        'background:var(--color-base-100,#fff);color:var(--color-base-content,#000)',
++    );
++    list.setAttribute('role', 'listbox');
++    list.style.fontSize = Math.max(16, parseFloat(getComputedStyle(select).fontSize) || 0) + 'px';
++    const close = () => {
++      window.removeEventListener('keydown', onKey, true);
++      layer.remove();
++    };
++    const onKey = (e) => {
++      if (e.key !== 'Escape' || !layer.isConnected) return;
++      e.preventDefault();
++      e.stopImmediatePropagation();
++      close();
++    };
++    const row = (css) =>
++      make(
++        list,
++        'box-sizing:border-box;padding:0 20px 0 36px;line-height:24px;white-space:nowrap;' +
++          'overflow:hidden;text-overflow:ellipsis;' +
++          css,
++      );
++    let chosen = null;
++    let group = null;
++    for (const option of options) {
++      const inGroup = option.closest('optgroup');
++      if (inGroup && inGroup !== group)
++        row('padding-top:8px;opacity:.6').textContent = inGroup.getAttribute('label') || '';
++      group = inGroup;
++      const off = option.disabled || !!inGroup?.hasAttribute('disabled');
++      const index = all.indexOf(option);
++      const now = index === select.selectedIndex;
++      const el = row(
++        `position:relative;padding-top:10px;padding-bottom:10px;${off ? 'opacity:.4' : 'cursor:pointer'}`,
++      );
++      el.textContent = option.getAttribute('label') || option.text;
++      el.setAttribute('role', 'option');
++      el.setAttribute('aria-selected', String(now));
++      if (now) {
++        chosen = el;
++        const tick = 'left:14px;top:14px;width:7px;height:12px;border:solid;border-width:0 2px 2px 0';
++        make(el, `position:absolute;${tick};transform:rotate(45deg)`);
++      }
++      if (off) continue;
++      el.addEventListener('click', () => {
++        close();
++        if (now) return;
++        select.selectedIndex = index;
++        for (const type of ['input', 'change'])
++          select.dispatchEvent(new Event(type, { bubbles: true, composed: type === 'input' }));
++      });
++    }
++    layer.addEventListener('click', (e) => e.target === layer && close());
++    for (const type of ['click', 'mousedown', 'mouseup', 'pointerdown', 'pointerup'])
++      layer.addEventListener(type, (e) => e.stopPropagation());
++    window.addEventListener('keydown', onKey, true);
++    (select.closest('dialog') ?? doc.body).appendChild(layer);
++    const view = layer.getBoundingClientRect();
++    const at = select.getBoundingClientRect();
++    list.style.minWidth = at.width + 'px';
++    list.style.maxHeight = view.height - 2 * PICKER_MARGIN + 'px';
++    const { width, height } = list.getBoundingClientRect();
++    const right = view.width - width - PICKER_MARGIN;
++    const bottom = view.height - height - PICKER_MARGIN;
++    const below = at.bottom - view.top + 2;
++    const above = at.top - view.top - height - 2;
++    const top = below <= bottom || above < PICKER_MARGIN ? Math.min(below, bottom) : above;
++    list.style.left = Math.max(PICKER_MARGIN, Math.min(at.right - view.left - width, right)) + 'px';
++    list.style.top = Math.max(PICKER_MARGIN, top) + 'px';
++    if (chosen && list.scrollHeight > list.clientHeight)
++      list.scrollTop = chosen.offsetTop - (list.clientHeight - chosen.offsetHeight) / 2;
++  }
+   // A submit button's activation behavior, after a click no listener cancelled: its form's
+   // `submit`, which script cancels to handle the form itself (React's onSubmit). Returns whether
+   // it was cancelled. When it wasn't, Blitz sends the form for a click from input (its default
+@@ -1352,11 +1449,15 @@
        else this._scrollNow(x, y);
      }
      _scrollNow(x, y) {
@@ -50,7 +255,7 @@ index 11930cb..95aef62 100644
      }
      _scrollSmoothly(x, y) {
        const [x0, y0] = [this.scrollLeft, this.scrollTop];
-@@ -2335,6 +2339,20 @@
+@@ -2335,6 +2436,20 @@
      );
    }
  
@@ -71,7 +276,58 @@ index 11930cb..95aef62 100644
    // <link rel=stylesheet> inserted after parsing fires `load` once Blitz has added its sheet,
    // checked after each layout (`__blitzAfterLayout`): React holds a commit until new stylesheets
    // load. Blitz drops failed loads silently, so a sheet still missing after SHEET_MS is an `error`.
-@@ -3995,6 +4013,7 @@
+@@ -3080,8 +3195,13 @@
+   // Readest's selection handles capture the finger that drags them.
+   const captures = new Map();
+   function captured(type, init) {
+-    if (!/^pointer(move|up|cancel)$/.test(type)) return null;
+-    const el = captures.get(init.pointerId || 1);
++    // A finger whose long press selected a word stays with the page it landed on, as every touch
++    // does in a browser: dragged off a book's text into the margin, it still selects, turns the
++    // page and opens the popup as it lifts.
++    const selecting =
++      press?.word && init.pointerType === 'touch' && /^(pointer|touch)(move|up|end|cancel)$/.test(type);
++    if (!selecting && !/^pointer(move|up|cancel)$/.test(type)) return null;
++    const el = captures.get(init.pointerId || 1) ?? (selecting ? press.target : null);
+     if (!el?.isConnected) return null;
+     // screenX/Y are the window's client coordinates; an iframe's document starts at its frame's
+     // content box.
+@@ -3194,7 +3314,10 @@
+   // Chromium's touch selection does: from the word held to the word under the finger, before it
+   // or after.
+   function dragPress(p, x, y) {
+-    const to = wordAt(p.doc, x, y);
++    // Off the text of a page of a book (foliate-js's columns), in a margin or the corner that turns
++    // it, the caret nearest the finger on that page.
++    const paged = p.doc.documentElement?.style.columnWidth;
++    const to = wordAt(p.doc, x, y) ?? (paged ? p.doc.caretRangeFromPoint(x, y) : null);
+     if (!to) return;
+     const r = p.doc.createRange();
+     if (to.compareBoundaryPoints(Range.START_TO_START, p.word) < 0) {
+@@ -3564,7 +3687,7 @@
+           .join(' '),
+       );
+   // location follows history.pushState/replaceState (Next's router reads it back). Loading
+-  // another document is not supported: assign/replace/reload only warn.
++  // another document is up to the host: assign/replace/reload only warn without one.
+   let href = n.href;
+   const hrefParts = () => {
+     const m = /^([a-z][a-z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(href) || [];
+@@ -3577,7 +3700,12 @@
+       hash: m[5] || '',
+     };
+   };
+-  const navigateAway = (url) => console.warn(`location: cannot load another document (${url})`);
++  // The host may load it: `__loadPage` is Readest Lite's.
++  const navigateAway = (url) => {
++    const to = new URL(String(url), href).href;
++    if (globalThis.__loadPage) globalThis.__loadPage(to);
++    else console.warn(`location: cannot load another document (${to})`);
++  };
+   const location = {
+     get href() {
+       return href;
+@@ -3995,6 +4123,7 @@
      ResizeObserver,
      // Called by the host after a layout: delivers ResizeObserver changes; returns how many fired.
      __blitzAfterLayout() {
@@ -79,7 +335,7 @@ index 11930cb..95aef62 100644
        for (const h of n.goneHandles()) forget(h);
        let k = pendingSheets.size ? checkSheets() : 0;
        if (loadingFrames.size) k += checkFrames();
-@@ -4084,6 +4103,8 @@
+@@ -4084,6 +4213,8 @@
          (path[0] instanceof HTMLInputElement || path[0] instanceof HTMLTextAreaElement)
        )
          path[0].setAttribute('value', init.value);
@@ -88,14 +344,388 @@ index 11930cb..95aef62 100644
        const p = init.kind === 'pointer';
        if (p && pressClicked(type, init)) return 1;
        if (p && type.startsWith('pointer')) trackPress(type, init, path[0], doc);
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/caret_off_text.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/caret_off_text.rs
+index 6fb7c23..890eea1 100644
+--- a/apps/readest-lite/crates/blitz-qjs-script/tests/caret_off_text.rs
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/caret_off_text.rs
+@@ -130,3 +130,36 @@ fn a_point_below_the_text_in_the_last_column_is_a_caret_at_its_end() {
+     );
+     assert_eq!(logs, ["true p3.t0 59 p3.t0 59 59"]);
+ }
++
++// Not checked against Chromium. A selection dragged to the bottom corner of a page took in a line of
++// the next page, which isn't on the screen.
++#[test]
++fn a_point_below_a_columns_last_line_is_a_caret_in_that_line() {
++    let logs = run(
++        (500, 310),
++        "margin:0; width:140px; height:310px; column-width:140px; column-gap:40px; column-fill:auto; overflow:hidden",
++        &format!(
++            "margin:0; font:16px/20px Bullet'><p id='p' style='margin:0'>{}</p></body>",
++            vec![T; 80].join(" ")
++        ),
++        "const r = document.createRange(), t = $('p').firstChild, col = lines('p').filter((l) => l.left < 140), last = col.at(-1);
++        const top = (x, y) => { const p = document.caretPositionFromPoint(x, y); r.setStart(t, p.offset - 1); r.setEnd(t, p.offset); return Math.round(r.getBoundingClientRect().top); };
++        console.log(col.length < lines('p').length, 310 - last.bottom > 5, [last.right - 1, last.left + 60].map((x) => top(x, last.bottom + 5) === Math.round(last.top)).join());",
++    );
++    assert_eq!(logs, ["true true true,true"]);
++}
++
++// The same where the column ends between two blocks: the end of the one above, not the start of the
++// one below.
++#[test]
++fn a_point_below_a_column_that_ends_with_a_block_is_a_caret_at_its_end() {
++    let logs = run(
++        (500, 150),
++        "margin:0; width:140px; height:150px; column-width:140px; column-gap:40px; column-fill:auto; overflow:hidden",
++        &format!(
++            "margin:0; font:16px/20px Bullet'><div><p id='p' style='margin:0 0 30px'>{T}<br>{T}<br>{T}<br>{T}<br>{T}</p><p id='q' style='margin:0'>{T}<br>{T}<br>{T}</p></div></body>"
++        ),
++        "const l = lines('p').at(-1), q = lines('q')[0]; console.log(q.left > 140, at(l.left + 20, l.bottom + 10), at(l.left + 130, l.bottom + 45), at(q.left + 1, q.top + 5));",
++    );
++    assert_eq!(logs, ["true p.t8 4 p.t8 4 q.t0 0"]);
++}
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/detached_listener.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/detached_listener.rs
+new file mode 100644
+index 0000000..69f5508
+--- /dev/null
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/detached_listener.rs
+@@ -0,0 +1,21 @@
++//! `addEventListener` and `removeEventListener` called without their object act on the window, as in a
++//! browser. react-colorful, the color picker, calls them so: a drag in it changed nothing, and closing
++//! it threw while React took the picker away, which replaced the whole app with its error page.
++
++use blitz_dom::DocumentConfig;
++use blitz_qjs_script::QjsDocument;
++
++#[test]
++fn listeners_without_an_object_are_the_windows() {
++    let mut doc = QjsDocument::from_html("<p></p>", DocumentConfig::default());
++    doc.eval(
++        "'use strict'; let heard = 0; const on = () => heard++;
++        const { addEventListener: add, removeEventListener: remove } = window;
++        add('x', on); window.dispatchEvent(new Event('x')); console.log(heard);
++        remove('x', on); window.dispatchEvent(new Event('x')); console.log(heard);
++        remove('never', on);",
++        "test",
++    );
++    assert_eq!(doc.take_js_errors(), Vec::<String>::new());
++    assert_eq!(doc.take_messages(), ["log: 1", "log: 1"]);
++}
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/long_press.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/long_press.rs
+index 0e4d6ab..7dc0cfd 100644
+--- a/apps/readest-lite/crates/blitz-qjs-script/tests/long_press.rs
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/long_press.rs
+@@ -270,3 +270,48 @@ fn a_drag_after_a_long_press_that_selected_pans_nothing() {
+         );
+     }
+ }
++
++// A touch belongs to what it landed on until it lifts, as in a browser. On the Paper Pro a selection
++// dragged under the book's text, off its frame, was let go of there: the page didn't turn, and no
++// popup opened as the finger lifted.
++#[test]
++fn a_drag_after_a_long_press_that_selected_stays_with_the_frame_it_began_in() {
++    let config = DocumentConfig {
++        viewport: Some(Viewport::new(400, 300, 1.0, ColorScheme::Light)),
++        ..DocumentConfig::default()
++    };
++    let mut doc = QjsDocument::from_html(
++        "<!DOCTYPE html><html><body style='margin: 0; height: 300px'>\
++         <iframe style='position: absolute; left: 10px; top: 20px; border: 0; width: 180px; height: 100px'\
++         srcdoc=\"<body style='margin: 0; font: 16px/20px Bullet'>◦◦◦</body>\"></iframe></body></html>",
++        config,
++    );
++    doc.inner_mut().resolve(0.0);
++    doc.eval(
++        "globalThis.Intl = { Segmenter: class {
++           segment(t) { return [{ segment: t, index: 0, isWordLike: true }]; }
++         } };
++         const frame = document.querySelector('iframe').contentDocument;
++         for (const [name, d] of [['page', document], ['frame', frame]])
++           for (const t of ['pointermove', 'pointerup', 'touchend'])
++             d.addEventListener(t, (e) => { const at = e.changedTouches?.[0] ?? e; console.log(`${name} ${t} ${at.clientX},${at.clientY}`); });",
++        "test",
++    );
++    for held in [600, 0] {
++        doc.take_messages();
++        doc.handle_ui_event(finger(18.0, 30.0, Some(true)));
++        std::thread::sleep(Duration::from_millis(held));
++        doc.run_due_timers();
++        doc.handle_ui_event(finger(210.0, 220.0, None));
++        doc.handle_ui_event(finger(210.0, 220.0, Some(false)));
++        assert_eq!(doc.take_js_errors(), Vec::<String>::new());
++        let logs = doc.take_messages();
++        let whose = if held > 0 { "log: frame" } else { "log: page" };
++        let at = if held > 0 { "200,200" } else { "210,220" };
++        assert_eq!(
++            logs,
++            ["pointermove", "pointerup", "touchend"].map(|t| format!("{whose} {t} {at}")),
++            "held {held} ms"
++        );
++    }
++}
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/no_glide.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/no_glide.rs
+new file mode 100644
+index 0000000..bd9ef1b
+--- /dev/null
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/no_glide.rs
+@@ -0,0 +1,82 @@
++//! An e-ink screen shows no glide: a fling lands where it would have ended, in one frame. Alone in its
++//! file, since the switch holds for all documents.
++
++use std::sync::Arc;
++
++use blitz_dom::{Document as _, DocumentConfig};
++use blitz_qjs_script::QjsDocument;
++use blitz_traits::events::{
++    BlitzPointerEvent, BlitzPointerId, MouseEventButton, MouseEventButtons, PointerCoords,
++    PointerDetails, UiEvent,
++};
++use blitz_traits::shell::{ColorScheme, Viewport};
++
++#[derive(Clone, Copy)]
++enum Phase {
++    Down,
++    Move,
++    Up,
++}
++
++fn finger(x: f32, y: f32, phase: Phase) -> UiEvent {
++    let p = BlitzPointerEvent {
++        id: BlitzPointerId::Finger(1),
++        is_primary: true,
++        coords: PointerCoords {
++            page_x: x,
++            page_y: y,
++            screen_x: x,
++            screen_y: y,
++            client_x: x,
++            client_y: y,
++        },
++        button: MouseEventButton::Main,
++        buttons: match phase {
++            Phase::Up => MouseEventButtons::None,
++            _ => MouseEventButtons::Primary,
++        },
++        mods: Default::default(),
++        details: PointerDetails::default(),
++        element: Default::default(),
++        active_pointers: Arc::default(),
++    };
++    match phase {
++        Phase::Down => UiEvent::PointerDown(p),
++        Phase::Move => UiEvent::PointerMove(p),
++        Phase::Up => UiEvent::PointerUp(p),
++    }
++}
++
++#[test]
++fn a_fling_lands_at_once() {
++    let html = "<!DOCTYPE html><html><body style='margin: 0'>\
++        <div id='s' style='width: 200px; height: 300px; overflow: auto'>\
++        <div style='height: 50000px'></div></div></body></html>";
++    let mut fling = |glide: bool| {
++        blitz_dom::GLIDE.store(glide, std::sync::atomic::Ordering::Relaxed);
++        let config = DocumentConfig {
++            viewport: Some(Viewport::new(400, 500, 1.0, ColorScheme::Light)),
++            ..DocumentConfig::default()
++        };
++        let mut doc = QjsDocument::from_html(html, config);
++        doc.inner_mut().resolve(0.0);
++        doc.handle_ui_event(finger(100.0, 250.0, Phase::Down));
++        for i in 1..=5 {
++            std::thread::sleep(std::time::Duration::from_millis(16));
++            doc.handle_ui_event(finger(100.0, 250.0 - 30.0 * i as f32, Phase::Move));
++        }
++        doc.handle_ui_event(finger(100.0, 100.0, Phase::Up));
++        let mut frames = 0;
++        while doc.inner().is_animating() {
++            std::thread::sleep(std::time::Duration::from_millis(16));
++            doc.inner_mut().resolve(0.0);
++            frames += 1;
++        }
++        let id = doc.inner().get_element_by_id("s").unwrap();
++        (frames, doc.inner().get_node(id).unwrap().scroll_offset().y)
++    };
++    let (many, far) = fling(true);
++    let (one, as_far) = fling(false);
++    assert!(many > 10 && one == 1, "{many} and {one} frames");
++    assert!((as_far / far - 1.0).abs() < 0.25, "{far} and {as_far}");
++}
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/select_picker.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/select_picker.rs
+new file mode 100644
+index 0000000..cf4acac
+--- /dev/null
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/select_picker.rs
+@@ -0,0 +1,114 @@
++//! A tap on a select opens the list of its options, and a tap on one chooses it: `input` and `change`
++//! follow, as in a browser. Lite showed the select but had no list, so no drop-down in Readest's
++//! settings answered a tap. A tap beside the list closes it, and reaches nothing under it.
++
++use std::sync::Arc;
++
++use blitz_dom::{Document as _, DocumentConfig};
++use blitz_qjs_script::QjsDocument;
++use blitz_traits::events::{
++    BlitzPointerEvent, BlitzPointerId, MouseEventButton, MouseEventButtons, PointerCoords,
++    PointerDetails, UiEvent,
++};
++use blitz_traits::shell::{ColorScheme, Viewport};
++
++const PAGE: &str = "<!DOCTYPE html><html><body style='margin:0; font-size:16px'>
++<select id='s' style='display:block; width:120px; height:40px'><option value='a'>One</option><option value='b' selected>Two</option><option value='c' disabled>Three</option><option value='d'>Four</option></select>
++<select id='off' disabled style='display:block; width:120px; height:40px'><option>x</option><option>y</option></select>
++<button id='under' style='display:block; margin-left:300px; width:80px; height:40px'>under</button>
++</body></html>";
++
++fn tap(doc: &mut QjsDocument, x: f32, y: f32) {
++    for down in [true, false] {
++        let p = BlitzPointerEvent {
++            id: BlitzPointerId::Finger(1),
++            is_primary: true,
++            coords: PointerCoords {
++                page_x: x,
++                page_y: y,
++                screen_x: x,
++                screen_y: y,
++                client_x: x,
++                client_y: y,
++            },
++            button: MouseEventButton::Main,
++            buttons: if down {
++                MouseEventButtons::Primary
++            } else {
++                MouseEventButtons::None
++            },
++            mods: Default::default(),
++            details: PointerDetails::default(),
++            element: Default::default(),
++            active_pointers: Arc::default(),
++        };
++        doc.handle_ui_event(if down {
++            UiEvent::PointerDown(p)
++        } else {
++            UiEvent::PointerUp(p)
++        });
++    }
++}
++
++#[test]
++fn a_tap_opens_the_options_and_a_tap_on_one_chooses_it() {
++    let config = DocumentConfig {
++        viewport: Some(Viewport::new(400, 500, 1.0, ColorScheme::Light)),
++        ..DocumentConfig::default()
++    };
++    let mut doc = QjsDocument::from_html(PAGE, config);
++    doc.inner_mut().resolve(0.0);
++    doc.eval(
++        "const s = document.getElementById('s'); let heard = '';
++        for (const t of ['input', 'change']) document.addEventListener(t, (e) => (heard += `${t}:${e.target.id}=${e.target.value} `));
++        document.getElementById('under').addEventListener('click', () => (heard += 'under '));
++        const rows = () => [...document.querySelectorAll('[role=option]')];
++        const mid = (e) => { const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; };
++        globalThis.x_ = (i) => mid(rows()[i])[0]; globalThis.y_ = (i) => mid(rows()[i])[1];
++        globalThis.count = () => rows().length;
++        globalThis.inside = () => +rows().every((e) => { const r = e.getBoundingClientRect(); return r.x >= 0 && r.y >= 0 && r.right <= 400 && r.bottom <= 500; });
++        globalThis.told = () => { console.log(`${s.value} ${heard}`); heard = ''; };",
++        "test",
++    );
++    let told = |doc: &mut QjsDocument| {
++        doc.eval("told()", "told");
++        doc.take_messages().pop().unwrap()
++    };
++    let count = |doc: &mut QjsDocument| doc.call_global("count", ()).unwrap();
++    let row = |doc: &mut QjsDocument, i: i32| {
++        doc.inner_mut().resolve(0.0);
++        let x = doc.call_global("x_", (i,)).unwrap();
++        let y = doc.call_global("y_", (i,)).unwrap();
++        (x as f32, y as f32)
++    };
++
++    tap(&mut doc, 60.0, 20.0);
++    assert_eq!(count(&mut doc), 4.0);
++    assert_eq!(doc.call_global("inside", ()), Some(1.0));
++    // One that can't be chosen: nothing happens, the list stays.
++    let (x, y) = row(&mut doc, 2);
++    tap(&mut doc, x, y);
++    assert_eq!(count(&mut doc), 4.0);
++    let (x, y) = row(&mut doc, 3);
++    tap(&mut doc, x, y);
++    assert_eq!(count(&mut doc), 0.0);
++    assert_eq!(told(&mut doc), "log: d input:s=d change:s=d ");
++
++    // The one that is chosen already, then beside the list: both only close it.
++    doc.inner_mut().resolve(0.0);
++    tap(&mut doc, 60.0, 20.0);
++    let (x, y) = row(&mut doc, 3);
++    tap(&mut doc, x, y);
++    assert_eq!(count(&mut doc), 0.0);
++    doc.inner_mut().resolve(0.0);
++    tap(&mut doc, 60.0, 20.0);
++    doc.inner_mut().resolve(0.0);
++    tap(&mut doc, 340.0, 100.0);
++    assert_eq!(count(&mut doc), 0.0);
++    assert_eq!(told(&mut doc), "log: d ");
++
++    doc.inner_mut().resolve(0.0);
++    tap(&mut doc, 60.0, 60.0);
++    assert_eq!(count(&mut doc), 0.0);
++    assert_eq!(doc.take_js_errors(), Vec::<String>::new());
++}
 diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs
-index 907193a..499c556 100644
+index 907193a..7a71525 100644
 --- a/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs
 +++ b/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs
-@@ -174,6 +174,56 @@ fn a_fling_on_a_frame_that_cannot_scroll_carries_the_scroller_around_it_on() {
+@@ -174,6 +174,101 @@ fn a_fling_on_a_frame_that_cannot_scroll_carries_the_scroller_around_it_on() {
      }
  }
  
++// A page that takes long to draw is left behind by the clock. The fling's speed was then taken down
++// by more than all of it: Readest's library, with several hundred books, went back to its top after
++// a flick, and with a second slow frame flew to its end.
++#[test]
++fn a_fling_over_slow_frames_goes_on_the_way_it_went() {
++    let html = "<!DOCTYPE html><html><body style='margin: 0'>\
++        <div id='s' style='width: 200px; height: 300px; overflow: auto'>\
++        <div style='height: 50000px'></div></div></body></html>";
++    let mut ends = Vec::new();
++    for slow in [16, 700] {
++        let config = DocumentConfig {
++            viewport: Some(Viewport::new(400, 500, 1.0, ColorScheme::Light)),
++            ..DocumentConfig::default()
++        };
++        let mut doc = QjsDocument::from_html(html, config);
++        doc.inner_mut().resolve(0.0);
++        let id = top_id(&doc);
++        doc.inner_mut().scroll_node_by(id, 0.0, -5000.0, |_| {});
++        let top = |doc: &QjsDocument| {
++            let id = top_id(doc);
++            doc.inner().get_node(id).unwrap().scroll_offset().y
++        };
++        doc.handle_ui_event(finger(100.0, 250.0, Phase::Down));
++        for i in 1..=5 {
++            std::thread::sleep(std::time::Duration::from_millis(16));
++            doc.handle_ui_event(finger(100.0, 250.0 - 30.0 * i as f32, Phase::Move));
++        }
++        doc.handle_ui_event(finger(100.0, 100.0, Phase::Up));
++        let mut last = top(&doc);
++        while doc.inner().is_animating() {
++            std::thread::sleep(std::time::Duration::from_millis(slow));
++            doc.inner_mut().resolve(0.0);
++            assert!(top(&doc) >= last, "frames of {slow} ms: {last} then {}", top(&doc));
++            last = top(&doc);
++        }
++        ends.push(last - 5000.0);
++    }
++    // As far as in a fast page.
++    assert!((ends[1] / ends[0] - 1.0).abs() < 0.25, "{ends:?}");
++}
++
++fn top_id(doc: &QjsDocument) -> blitz_dom::NodeId {
++    doc.inner().get_element_by_id("s").unwrap()
++}
++
 +// Blitz moves the scroller on after the finger lifts without an event: Readest's library, which
 +// draws the rows its scroller last reported, stayed blank where the fling ended.
 +#[test]
@@ -149,6 +779,46 @@ index 907193a..499c556 100644
  /// Puts a finger on a plain box, moves it `d` px right in 5 steps and lifts it: how many
  /// `touchmove` events the page saw, and whether it clicked.
  fn drag_on_box(d: f32) -> (usize, bool) {
+@@ -215,3 +310,39 @@ fn touchmove_waits_for_the_finger_to_leave_the_touch_slop() {
+     let got = [3.0, 15.0, 20.0, 40.0].map(drag_on_box);
+     assert_eq!(got, [(0, true), (0, true), (2, false), (4, false)]);
+ }
++
++// A box with `overflow: hidden` that a script scrolled is not the finger's to scroll: the pan passes
++// it by, as in Chromium, and leaves it where the script put it. Lite took it to 0. The page of a book
++// is such a box in foliate-js, thousands of pixels in: a pan that reached it (a highlight's handle
++// dragged on after the page turned under it) jumped to the start of the chapters loaded.
++#[test]
++fn a_pan_leaves_a_box_only_scripts_scroll_where_it_is() {
++    let inner = "<div id='h' style='width: 180px; height: 100px; overflow: hidden'>\
++        <div id='b' style='width: 5000px; height: 100px'></div></div>";
++    let html = format!(
++        "<!DOCTYPE html><html><body style='margin: 0'>\
++        <div id='s' style='width: 200px; height: 300px; overflow: auto'>\
++        {inner}<div style='height: 1000px'></div></div></body></html>"
++    );
++    let config = DocumentConfig {
++        viewport: Some(Viewport::new(400, 500, 1.0, ColorScheme::Light)),
++        ..DocumentConfig::default()
++    };
++    let mut doc = QjsDocument::from_html(&html, config);
++    doc.inner_mut().resolve(0.0);
++    doc.eval("document.getElementById('h').scrollLeft = 1200", "test");
++    doc.inner_mut().resolve(0.0);
++    doc.handle_ui_event(finger(100.0, 60.0, Phase::Down));
++    for (x, y) in [(80.0, 40.0), (60.0, 20.0), (40.0, 10.0)] {
++        doc.handle_ui_event(finger(x, y, Phase::Move));
++    }
++    doc.handle_ui_event(finger(40.0, 10.0, Phase::Up));
++    doc.take_messages();
++    doc.eval(
++        "const at = (id) => document.getElementById(id);
++         console.log(at('h').scrollLeft + ' ' + (at('s').scrollTop > 0))",
++        "test",
++    );
++    assert_eq!(doc.take_js_errors(), Vec::<String>::new());
++    assert_eq!(doc.take_messages(), ["log: 1200 true"]);
++}
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml b/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml
 index 2222a80..c7e2e78 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml
@@ -172,7 +842,7 @@ index 2222a80..c7e2e78 100644
  macos-private-api = ["tauri-runtime/macos-private-api"]
  
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
-index 821c710..61fe8b0 100644
+index 821c710..e754f23 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
 @@ -4,9 +4,13 @@
@@ -258,7 +928,7 @@ index 821c710..61fe8b0 100644
 +enum Screen {
 +    X11(Arc<RustConnection>, Target),
 +    #[cfg(target_os = "linux")]
-+    Qtfb(crate::qtfb::Qtfb),
++    Qtfb(Arc<crate::qtfb::Qtfb>),
  }
  
  impl Display {
@@ -576,8 +1246,38 @@ index 821c710..61fe8b0 100644
      // The Kindle's touch driver adds a wheel press to a quick swipe while the finger is down (the
      // trace logged a swipe from (464, 861) to (484, 1115) with a back-turn click at (179, 724)
      // between its press and release): the click reset the pan and clicked what lay under it.
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/fonts.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/fonts.rs
+index d309116..15ba6c9 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/src/fonts.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/fonts.rs
+@@ -38,6 +38,25 @@ fn push(to: &mut Vec<FamilyId>, ids: &[FamilyId]) {
+     }
+ }
+ 
++/// The families `bundled` registered, as a script that tells the page (`__BLITZ_FONTS`): no other
++/// font works, but the ones a page brings itself.
++pub fn listed(ctx: &mut blitz_dom::FontContext) -> String {
++    let mut lists = Vec::new();
++    for (key, generic) in [
++        ("serif", G::Serif),
++        ("sans", G::SansSerif),
++        ("mono", G::Monospace),
++    ] {
++        let ids: Vec<FamilyId> = ctx.collection.generic_families(generic).collect();
++        let names: Vec<String> = ids
++            .into_iter()
++            .filter_map(|id| Some(format!("{:?}", ctx.collection.family_name(id)?)))
++            .collect();
++        lists.push(format!("{key}: [{}]", names.join(", ")));
++    }
++    format!("globalThis.__BLITZ_FONTS = {{ {} }};", lists.join(", "))
++}
++
+ pub fn bundled(paths: &str) -> blitz_dom::FontContext {
+     let read = std::env::var("BLITZ_FONTS_READ").is_ok_and(|v| v == "1");
+     let mut collection = Collection::new(CollectionOptions {
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs
-index 34a58f5..a094297 100644
+index 34a58f5..2c9d7d9 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs
 @@ -14,7 +14,10 @@ mod display;
@@ -709,15 +1409,17 @@ index 34a58f5..a094297 100644
                      Message::DestroyWindow(id) => {
                          let removed = windows.borrow_mut().remove(&id).is_some();
                          if removed && windows.borrow().is_empty() && exit_check(&mut callback, None)
-@@ -1537,6 +1567,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+@@ -1537,6 +1567,9 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
              }
              callback(RunEvent::MainEventsCleared);
          }
++        #[cfg(all(feature = "window", target_os = "linux"))]
++        qtfb::leave();
 +        wifi::put_back();
          callback(RunEvent::Exit);
      }
  
-@@ -1568,3 +1599,49 @@ mod tests {
+@@ -1568,3 +1601,49 @@ mod tests {
          assert_eq!(runtime.context.windows.borrow().len(), 0);
      }
  }
@@ -785,10 +1487,10 @@ index 05a0f47..2a76c66 100644
      }
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/qtfb.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/qtfb.rs
 new file mode 100644
-index 0000000..6b3bfbc
+index 0000000..5b592c8
 --- /dev/null
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/qtfb.rs
-@@ -0,0 +1,546 @@
+@@ -0,0 +1,745 @@
 +//! `BLITZ_TAURI_WINDOW=qtfb` (Linux): shows the frames in a window of AppLoad, the app launcher
 +//! many reMarkable tablets run, and takes its touches, pen and buttons. AppLoad starts an app with
 +//! the window's number in `QTFB_KEY`; over a Unix socket the app names that window, gets shared
@@ -796,14 +1498,19 @@ index 0000000..6b3bfbc
 +//! e-ink screen). `BLITZ_TAURI_QTFB_REFRESH` picks AppLoad's refresh mode: `ufast`, `fast`,
 +//! `animate`, `content` or `ui` (its default).
 +//!
++//! E-ink keeps a shadow of what it showed until a full refresh, and AppLoad asks for none when a
++//! window goes: covers stayed on the tablet's own screens. So the window is wiped (white, then a
++//! full refresh) before the app ends, and when AppLoad's bar is pulled down: its close button takes
++//! the window away before the app hears of it.
++//!
 +//! Messages are C structs in native byte order: a type byte, then a union aligned to its widest
 +//! member (4 bytes from the app; from AppLoad a `size_t`).
 +use std::fs::OpenOptions;
 +use std::io;
 +use std::mem::{size_of, zeroed};
 +use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-+use std::sync::Mutex;
-+use std::sync::atomic::{AtomicI32, Ordering};
++use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
++use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 +use std::time::{Duration, Instant};
 +
 +use blitz_qjs_script::eline;
@@ -818,6 +1525,7 @@ index 0000000..6b3bfbc
 +const CUSTOM_INITIALIZE: u8 = 2;
 +const USER_INPUT: u8 = 4;
 +const SET_REFRESH_MODE: u8 = 5;
++const REQUEST_FULL_REFRESH: u8 = 6;
 +
 +/// 32 bits per pixel, R G B A in memory.
 +const RGBA8888: u8 = 2;
@@ -859,20 +1567,49 @@ index 0000000..6b3bfbc
 +/// A connection to AppLoad's window.
 +pub(crate) struct Qtfb {
 +    socket: OwnedFd,
-+    pixels: Mutex<MmapMut>,
++    pixels: Mutex<Pixels>,
++    /// The page is to come back from behind the wiped window.
++    back: Condvar,
++    /// `pixels.shared`, for `wipe`.
++    start: AtomicPtr<u8>,
 +    w: usize,
++    h: usize,
 +}
 +
++struct Pixels {
++    /// AppLoad's memory.
++    shared: MmapMut,
++    /// The page while the window is wiped for AppLoad's bar.
++    behind: Option<Vec<u8>>,
++}
++
++/// The app's window, for `leave`.
++static WINDOW: OnceLock<Arc<Qtfb>> = OnceLock::new();
++
++/// White needs this long to reach the screen: a full refresh asked for in the same turn of
++/// AppLoad's loop would come before it.
++const WHITE: Duration = Duration::from_millis(400);
++/// What a full refresh takes. AppLoad drops the window, and the refresh with it, once the app ends.
++const REFRESH: Duration = Duration::from_millis(1200);
++/// AppLoad's bar goes by itself after 3 seconds.
++const BAR: Duration = Duration::from_millis(3500);
++/// A pull down that AppLoad took over may never be reported as lifted: this much silence ends it.
++const LIFTED: Duration = Duration::from_millis(250);
++
 +impl Qtfb {
-+    pub fn open(w: u16, h: u16) -> Result<Self, Box<dyn std::error::Error>> {
++    pub fn open(w: u16, h: u16) -> Result<Arc<Self>, Box<dyn std::error::Error>> {
 +        let key = std::env::var("QTFB_KEY")
 +            .map_err(|_| "QTFB_KEY is unset: start the app from AppLoad, with \"qtfb\": true")?;
-+        let q = Self::connect(SOCKET, key.parse()?, w, h)?;
++        let q = Arc::new(Self::connect(SOCKET, key.parse()?, w, h)?);
 +        if let Ok(name) = std::env::var("BLITZ_TAURI_QTFB_REFRESH") {
 +            match refresh_mode(&name) {
 +                Some(mode) => send(&q.socket, &message(SET_REFRESH_MODE, &[mode]))?,
 +                None => eline!("BLITZ_TAURI_QTFB_REFRESH: no mode {name:?}"),
 +            }
++        }
++        blitz_dom::GLIDE.store(false, std::sync::atomic::Ordering::Relaxed);
++        if WINDOW.set(q.clone()).is_ok() {
++            wipe_on_a_crash();
 +        }
 +        Ok(q)
 +    }
@@ -890,23 +1627,35 @@ index 0000000..6b3bfbc
 +        let (w, h) = (usize::from(w), usize::from(h));
 +        // SAFETY: AppLoad only reads the memory; a frame it reads half-written shows torn until
 +        // the update that follows.
-+        let pixels = unsafe { MmapMut::map_mut(&file)? };
-+        if pixels.len() < w * h * 4 {
-+            return Err(format!("AppLoad gave {} bytes for {w}x{h}", pixels.len()).into());
++        let mut shared = unsafe { MmapMut::map_mut(&file)? };
++        if shared.len() < w * h * 4 {
++            return Err(format!("AppLoad gave {} bytes for {w}x{h}", shared.len()).into());
 +        }
 +        Ok(Self {
 +            socket,
-+            pixels: Mutex::new(pixels),
++            start: AtomicPtr::new(shared.as_mut_ptr()),
++            pixels: Mutex::new(Pixels {
++                shared,
++                behind: None,
++            }),
++            back: Condvar::new(),
 +            w,
++            h,
 +        })
 +    }
 +
 +    /// Copies a box of `rows` (the window's pixels) to AppLoad and has it refreshed.
 +    pub fn put(&self, rows: &[u8], (x0, y0, x1, y1): Rect) -> io::Result<()> {
-+        let mut pixels = self.pixels.lock().unwrap();
++        let mut pixels = self.pixels();
++        let wiped = pixels.behind.is_some();
++        let Pixels { shared, behind } = &mut *pixels;
++        let to = behind.as_deref_mut().unwrap_or(shared);
 +        for y in y0..y1 {
 +            let span = (y * self.w + x0) * 4..(y * self.w + x1) * 4;
-+            pixels[span.clone()].copy_from_slice(&rows[span]);
++            to[span.clone()].copy_from_slice(&rows[span]);
++        }
++        if wiped {
++            return Ok(());
 +        }
 +        let [x, y, w, h] = [x0, y0, x1 - x0, y1 - y0].map(|v| v as i32);
 +        send(
@@ -915,26 +1664,140 @@ index 0000000..6b3bfbc
 +        )
 +    }
 +
++    fn pixels(&self) -> MutexGuard<'_, Pixels> {
++        self.pixels.lock().unwrap_or_else(PoisonError::into_inner)
++    }
++
++    fn send(&self, kind: u8, ints: &[i32]) {
++        // it fails once AppLoad is gone, and the window with it
++        let _ = send(&self.socket, &message(kind, ints));
++    }
++
++    fn update_all(&self) {
++        self.send(
++            UPDATE,
++            &[UPDATE_PARTIAL, 0, 0, self.w as i32, self.h as i32],
++        );
++    }
++
++    /// White, then a full refresh. Also called from a signal handler: no locks, no allocation.
++    fn wipe(&self) {
++        self.whiten();
++        std::thread::sleep(WHITE);
++        self.send(REQUEST_FULL_REFRESH, &[]);
++        std::thread::sleep(REFRESH);
++    }
++
++    fn whiten(&self) {
++        let start = self.start.load(Ordering::Relaxed);
++        // SAFETY: `WINDOW` keeps the memory mapped, and `connect` checked its size; the bytes of a
++        // frame being copied there at this moment are as good as white ones.
++        unsafe { std::ptr::write_bytes(start, 0xff, self.w * self.h * 4) };
++        self.update_all();
++    }
++
++    /// Wipes the window while AppLoad's bar shows. The page comes back when the bar is gone, or at
++    /// a touch (`page_back`).
++    fn wipe_for_bar(self: &Arc<Self>) {
++        let until = Instant::now() + BAR;
++        {
++            let mut pixels = self.pixels();
++            if pixels.behind.is_some() {
++                return;
++            }
++            pixels.behind = Some(pixels.shared.to_vec());
++            self.whiten();
++        }
++        let q = self.clone();
++        std::thread::spawn(move || {
++            std::thread::sleep(WHITE);
++            if q.pixels().behind.is_some() {
++                q.send(REQUEST_FULL_REFRESH, &[]);
++            }
++            let left = until.saturating_duration_since(Instant::now());
++            let (mut pixels, _) = q
++                .back
++                .wait_timeout_while(q.pixels(), left, |p| p.behind.is_some())
++                .unwrap_or_else(PoisonError::into_inner);
++            if let Some(page) = pixels.behind.take() {
++                pixels.shared[..page.len()].copy_from_slice(&page);
++                q.update_all();
++            }
++        });
++    }
++
++    /// Whether the page was behind a wiped window, from where it is back now.
++    fn page_back(&self) -> bool {
++        let mut pixels = self.pixels();
++        let Some(page) = pixels.behind.take() else {
++            return false;
++        };
++        pixels.shared[..page.len()].copy_from_slice(&page);
++        self.update_all();
++        self.back.notify_all();
++        true
++    }
++
 +    /// Hands AppLoad's input to `on_input` on a thread, and `Close` once AppLoad hangs up.
-+    pub fn listen(&self, w: u16, h: u16, on_input: impl Fn(Input) + Send + 'static) {
++    pub fn listen(self: &Arc<Self>, w: u16, h: u16, on_input: impl Fn(Input) + Send + 'static) {
 +        let socket = match self.socket.try_clone() {
 +            Ok(s) => s,
 +            Err(e) => return eline!("BLITZ_TAURI_WINDOW: no input from AppLoad: {e}"),
 +        };
++        let q = self.clone();
 +        std::thread::spawn(move || {
 +            let mut pointer = Pointer::new(w, h);
 +            let mut m = [0; FROM_SERVER];
-+            while let Ok(n) = recv(&socket, &mut m) {
-+                if n == 0 {
-+                    break;
++            loop {
++                if pointer.pulled && (pointer.down.is_none() || !readable(&socket, LIFTED)) {
++                    pointer.pulled = false;
++                    q.wipe_for_bar();
 +                }
++                let Ok(n @ 1..) = recv(&socket, &mut m) else {
++                    break;
++                };
 +                if m[0] == USER_INPUT && n >= AT + 20 {
-+                    let [kind, id, x, y] = [0, 4, 8, 12].map(|o| int(&m, AT + o));
-+                    pointer.input([kind, id, x, y], Instant::now(), &on_input);
++                    let event = [0, 4, 8, 12].map(|o| int(&m, AT + o));
++                    let now = Instant::now();
++                    // a touch on the wiped window brings the page back, and does nothing on it
++                    if event[0] & 0xf == 0 && q.page_back() {
++                        pointer.leave_out(event, now);
++                    } else {
++                        pointer.input(event, now, &on_input);
++                    }
 +                }
 +            }
 +            on_input(Input::Close);
 +        });
++    }
++}
++
++/// Wipes the window before the app ends, if it is still there and not wiped already.
++pub(crate) fn leave() {
++    if let Some(q) = WINDOW.get()
++        && q.pixels().behind.is_none()
++    {
++        q.wipe();
++    }
++}
++
++/// Wipes the window when the app crashes, too; then it ends as it would have.
++fn wipe_on_a_crash() {
++    extern "C" fn crashed(signal: libc::c_int) {
++        if let Some(q) = WINDOW.get() {
++            q.wipe();
++        }
++        // SAFETY: the handler is gone (SA_RESETHAND), so this ends the app once it returns.
++        unsafe { libc::raise(signal) };
++    }
++    // SAFETY: `crashed` stays for the life of the process, and calls nothing a handler may not.
++    unsafe {
++        let mut action: libc::sigaction = zeroed();
++        action.sa_sigaction = crashed as *const () as libc::sighandler_t;
++        action.sa_flags = libc::SA_RESETHAND | libc::SA_ONSTACK;
++        for signal in [libc::SIGSEGV, libc::SIGBUS, libc::SIGABRT, libc::SIGILL] {
++            libc::sigaction(signal, &raw const action, std::ptr::null_mut());
++        }
 +    }
 +}
 +
@@ -985,6 +1848,8 @@ index 0000000..6b3bfbc
 +struct Pointer {
 +    size: (f32, f32),
 +    down: Option<Held>,
++    /// AppLoad's bar was pulled down; `listen` sets it back.
++    pulled: bool,
 +}
 +
 +#[derive(Clone, Copy)]
@@ -1002,7 +1867,7 @@ index 0000000..6b3bfbc
 +    Down,
 +    /// It landed at the top edge, where a pull down is AppLoad's: the page isn't told yet.
 +    Edge,
-+    /// It is AppLoad's pull down.
++    /// It is AppLoad's pull down, or brought the page back.
 +    AppLoads,
 +}
 +
@@ -1022,6 +1887,19 @@ index 0000000..6b3bfbc
 +        Self {
 +            size: (f32::from(w), f32::from(h)),
 +            down: None,
++            pulled: false,
++        }
++    }
++
++    /// Takes a press that isn't the page's: it hears nothing of that finger.
++    fn leave_out(&mut self, [kind, id, x, y]: [i32; 4], now: Instant) {
++        if matches!(kind & !0xf, 0x10 | 0x20) {
++            self.down = Some(Held {
++                who: (kind & !0xf, id),
++                at: (x as f32, y as f32),
++                heard: now,
++                stage: Stage::AppLoads,
++            });
 +        }
 +    }
 +
@@ -1092,6 +1970,7 @@ index 0000000..6b3bfbc
 +                    }
 +                    if down >= right {
 +                        d.stage = Stage::AppLoads;
++                        self.pulled = true;
 +                        return;
 +                    }
 +                    d.stage = Stage::Down;
@@ -1155,6 +2034,17 @@ index 0000000..6b3bfbc
 +        return Err(io::Error::last_os_error());
 +    }
 +    Ok(())
++}
++
++/// Whether a message is there within `wait`.
++fn readable(socket: &OwnedFd, wait: Duration) -> bool {
++    let mut poll = libc::pollfd {
++        fd: socket.as_raw_fd(),
++        events: libc::POLLIN,
++        revents: 0,
++    };
++    // SAFETY: one descriptor, which outlives the call.
++    unsafe { libc::poll(&raw mut poll, 1, wait.as_millis() as i32) != 0 }
 +}
 +
 +/// One message; 0 when AppLoad hung up.
@@ -1307,6 +2197,17 @@ index 0000000..6b3bfbc
 +    }
 +
 +    #[test]
++    fn a_touch_that_brought_the_page_back_is_not_the_pages() {
++        let mut pointer = Pointer::new(1620, 2160);
++        let now = Instant::now();
++        pointer.leave_out([0x10, 1, 1350, 1080], now);
++        for event in [[0x12, 1, 1300, 1080], [0x11, 1, 1300, 1080]] {
++            pointer.input(event, now, &|i| panic!("{i:?}"));
++        }
++        assert!(pointer.down.is_none() && !pointer.pulled);
++    }
++
++    #[test]
 +    fn a_tap_or_a_sideways_drag_at_the_top_edge_is_the_pages() {
 +        assert_eq!(
 +            inputs(&[(0x10, 1, 50, 40), (0x12, 1, 53, 44), (0x11, 1, 53, 44)]),
@@ -1335,8 +2236,44 @@ index 0000000..6b3bfbc
 +        );
 +    }
 +}
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/web.js b/apps/readest-lite/crates/tauri-runtime-blitz/src/web.js
+index 833fee2..8e2e607 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/src/web.js
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/web.js
+@@ -551,6 +551,7 @@
+ 
+   // Web Storage. localStorage (`persist`) starts from what the runtime kept for this origin and
+   // is written back once at the end of each task that changes it; sessionStorage stays in memory.
++  const KEPT_SESSION = 'lite:session';
+   class Storage {
+     constructor(persist = false) {
+       let m = new Map();
+@@ -728,6 +729,13 @@
+       for (const k of Object.keys(v)) o[k] = globalThis.structuredClone(v[k]);
+       return o;
+     },
++    // `location.reload()` and the like: the app loads the page again, and sessionStorage stays, as in a
++    // browser. The error page counts its reloads there.
++    __loadPage(url) {
++      if (new URL(url).origin !== location.origin) return;
++      localStorage.setItem(KEPT_SESSION, JSON.stringify(Object.fromEntries(sessionStorage._m)));
++      globalThis.__TAURI_INTERNALS__.invoke('load_page', { url });
++    },
+     // What wry gives a page for Tauri's postMessage IPC fallback.
+     ipc: { postMessage: (s) => t.postMessage(String(s)) },
+     // Called by the runtime when a custom-scheme handler or the network answers: (id, status, [k, v, ...], ArrayBuffer).
+@@ -747,4 +755,9 @@
+       p.reject(new TypeError(`Failed to fetch ${p.url}: ${message}`));
+     },
+   });
++  const kept = localStorage.getItem(KEPT_SESSION);
++  if (kept) {
++    localStorage.removeItem(KEPT_SESSION);
++    for (const [k, v] of Object.entries(JSON.parse(kept))) sessionStorage.setItem(k, v);
++  }
+ })();
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
-index b74d074..1133555 100644
+index b74d074..14ad710 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 @@ -223,6 +223,11 @@ struct OpState {
@@ -1385,7 +2322,30 @@ index b74d074..1133555 100644
              }),
              init_scripts: init.init_scripts,
              page_load: init.page_load,
-@@ -575,6 +587,8 @@ impl BlitzWebview {
+@@ -464,10 +476,11 @@ impl BlitzWebview {
+                 log::error!("webview {}: cannot load {url}", self.label);
+                 Vec::new()
+             });
+-        let font_ctx = std::env::var("BLITZ_FONTS")
++        let mut font_ctx = std::env::var("BLITZ_FONTS")
+             .ok()
+             .filter(|d| !d.is_empty())
+             .map(|d| fonts::bundled(&d));
++        let font_list = font_ctx.as_mut().map(fonts::listed);
+         let config = DocumentConfig {
+             base_url: Some(url.to_owned()),
+             viewport: Some(Viewport::new(
+@@ -489,6 +502,9 @@ impl BlitzWebview {
+         doc.eval(WEB_JS, "web.js");
+         doc.eval(DOM_PARSER_JS, "dom-parser.js");
+         doc.eval(INTL_JS, "intl.js");
++        if let Some(list) = font_list {
++            doc.eval(&list, "fonts");
++        }
+         for (i, s) in self.init_scripts.iter().enumerate() {
+             doc.eval(&s.script, &format!("init-{i}"));
+         }
+@@ -575,6 +591,8 @@ impl BlitzWebview {
                  .filter(|&t| t > now),
              self.next_anim,
              self.probe.as_ref().map(|p| p.0),
@@ -1394,7 +2354,7 @@ index b74d074..1133555 100644
          ]
          .into_iter()
          .flatten()
-@@ -583,20 +597,13 @@ impl BlitzWebview {
+@@ -583,20 +601,13 @@ impl BlitzWebview {
  
      /// One loop turn: resources, due timers, a due tap, then a paint if anything changed.
      pub fn tick(&mut self) {
@@ -1419,7 +2379,7 @@ index b74d074..1133555 100644
          let t_net = t_ms();
          if std::mem::take(&mut self.input) {
              if self
-@@ -615,7 +622,7 @@ impl BlitzWebview {
+@@ -615,7 +626,7 @@ impl BlitzWebview {
                  && self.visible.load(std::sync::atomic::Ordering::Relaxed)
              {
                  let now = Instant::now();
@@ -1428,7 +2388,7 @@ index b74d074..1133555 100644
                  if should_paint(Some(now), next_timer, true, now) {
                      self.paint();
                  }
-@@ -811,6 +818,8 @@ impl BlitzWebview {
+@@ -811,6 +822,8 @@ impl BlitzWebview {
          if paint {
              self.paint();
          }
@@ -1437,7 +2397,7 @@ index b74d074..1133555 100644
          // BLITZ_TAURI_TRACE_LOOP=1: turns over 5 ms, split into resources, timers and their jobs
          // (poll), input and a paint (whose own line follows); `forced_ms` is the part of the turn
          // spent on style and layout that JS read, `forced_n` the reads that did work.
-@@ -828,6 +837,33 @@ impl BlitzWebview {
+@@ -828,6 +841,33 @@ impl BlitzWebview {
          }
      }
  
@@ -1471,7 +2431,7 @@ index b74d074..1133555 100644
      /// Pointer input from the display window at device pixels `x`, `y`. Repaints only if the page
      /// asks for it (a click that changes nothing paints nothing).
      #[cfg_attr(not(feature = "window"), allow(dead_code))]
-@@ -869,8 +905,42 @@ impl BlitzWebview {
+@@ -869,8 +909,42 @@ impl BlitzWebview {
          }
      }
  
@@ -1515,7 +2475,7 @@ index b74d074..1133555 100644
          let t = Instant::now();
          doc.inner_mut().resolve(blitz_qjs_script::animation_time());
          let damaged = doc.inner_mut().take_damage();
-@@ -887,7 +957,7 @@ impl BlitzWebview {
+@@ -887,7 +961,7 @@ impl BlitzWebview {
                      );
                  }
                  self.after_frame();
@@ -1524,7 +2484,7 @@ index b74d074..1133555 100644
              }
              cause(&mut self.causes, 's');
          }
-@@ -895,15 +965,27 @@ impl BlitzWebview {
+@@ -895,15 +969,27 @@ impl BlitzWebview {
          // ResizeObserver callbacks see the new layout, as in a browser between layout and paint.
          // If they changed the page, it is about to change again: paint once that settles (they
          // only fire on size changes, so this ends). If not, this layout is the frame's.
@@ -1555,7 +2515,7 @@ index b74d074..1133555 100644
          let layout_ms = t.elapsed().as_secs_f64() * 1000.0;
          // The frame's drawing commands. When they draw what the last frame's did, the page looks
          // as it did (a section preloaded out of sight, a style written where it doesn't show, the
-@@ -934,7 +1016,7 @@ impl BlitzWebview {
+@@ -934,7 +1020,7 @@ impl BlitzWebview {
              self.dirty = false;
              self.dirty_since = None;
              self.after_frame();
@@ -1564,7 +2524,7 @@ index b74d074..1133555 100644
          }
          // Over the last frame, only where the commands changed (a spinner's turn: a box ~120 px
          // square of a Kindle's 1072×1448 screen, whose whole raster takes ~85 ms there).
-@@ -944,7 +1026,7 @@ impl BlitzWebview {
+@@ -944,7 +1030,7 @@ impl BlitzWebview {
                  let box_ =
                      crate::frame::changed(last, &commands, &mut |g| self.caches.glyph_box(g));
                  // and the pixels antialiasing touches around it
@@ -1573,7 +2533,7 @@ index b74d074..1133555 100644
                  (s, r)
              }
              _ => (
-@@ -984,7 +1066,7 @@ impl BlitzWebview {
+@@ -984,7 +1070,7 @@ impl BlitzWebview {
          #[allow(unused_mut)]
          let mut sent = String::from("null");
          #[cfg(feature = "window")]
@@ -1582,7 +2542,7 @@ index b74d074..1133555 100644
              let stride = surface.stride() as usize;
              let mut rect = None;
              if surface
-@@ -1056,6 +1138,7 @@ impl BlitzWebview {
+@@ -1056,6 +1142,7 @@ impl BlitzWebview {
          self.dirty_since = None;
          self.last_paint = Some(Instant::now());
          self.after_frame();
@@ -1590,7 +2550,7 @@ index b74d074..1133555 100644
      }
  
      /// After a frame, painted or the same as the last: keep painting only while something
-@@ -1073,6 +1156,18 @@ impl BlitzWebview {
+@@ -1073,6 +1160,18 @@ impl BlitzWebview {
      }
  }
  
@@ -1609,7 +2569,7 @@ index b74d074..1133555 100644
  /// Adds `c` to the causes of the coming frame (see `BlitzWebview::causes`).
  fn cause(causes: &mut String, c: char) {
      if !causes.contains(c) {
-@@ -1117,6 +1212,9 @@ enum Touch {
+@@ -1117,6 +1216,9 @@ enum Touch {
      Up,
  }
  
@@ -1619,7 +2579,7 @@ index b74d074..1133555 100644
  /// How long a scripted `hold:` keeps its finger down: past Chromium's long-press time (500 ms).
  const HOLD_MS: u64 = 700;
  
-@@ -1374,6 +1472,23 @@ fn install_ops<'js>(ctx: &Ctx<'js>, st: Rc<OpState>, page: &Url) {
+@@ -1374,6 +1476,23 @@ fn install_ops<'js>(ctx: &Ctx<'js>, st: Rc<OpState>, page: &Url) {
          }
      });
  
@@ -1643,7 +2603,7 @@ index b74d074..1133555 100644
      let s = st;
      op!("fetch", move |id: u32,
                         url: String,
-@@ -1460,6 +1575,10 @@ mod tests {
+@@ -1460,6 +1579,10 @@ mod tests {
              tx,
              url: Arc::new(Mutex::new(url.to_string())),
              data_dir: data_dir.map(Into::into),
@@ -1654,7 +2614,7 @@ index b74d074..1133555 100644
          });
          // At the app's URL, as a page is (fetch resolves against it).
          let config = DocumentConfig {
-@@ -1947,6 +2066,23 @@ mod tests {
+@@ -1947,6 +2070,23 @@ mod tests {
          assert_eq!(painted, [Some("start".into()), Some("shown".into())]);
      }
  
@@ -2359,10 +3319,411 @@ index 0000000..334960f
 +    }
 +}
 diff --git a/apps/readest-lite/patches/blitz.diff b/apps/readest-lite/patches/blitz.diff
-index 04bffde..79cfa65 100644
+index 04bffde..72954d1 100644
 --- a/apps/readest-lite/patches/blitz.diff
 +++ b/apps/readest-lite/patches/blitz.diff
-@@ -8746,7 +8746,7 @@ diff -ruN blitz/packages/blitz-paint/src/text.rs blitz/packages/blitz-paint/src/
+@@ -1367,10 +1367,20 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+      }
+  
+      /// The first element in tree order with the given tag name. The root element and
+-@@ -2661,6 +3384,125 @@
++@@ -2661,6 +3384,156 @@
+          Some((inline_root.id, byte_offset))
+      }
+  
+++    /// For viewport point (x, y) in a root with columns, in root border-box coordinates of its flow:
+++    /// the point's y, and the `[start, end)` that the column under it shows.
+++    fn column_shown_at(&self, x: f32, y: f32) -> Option<(f32, f32, f32)> {
+++        let columns = self.nodes.columns()?;
+++        let root = self.get_node(columns.root)?;
+++        let (at, by) = (root.final_layout().location, root.scroll_offset());
+++        let (start, end, down) = columns.shown_at(x - at.x + by.x as f32);
+++        Some((y - at.y + by.y as f32 + down, start, end))
+++    }
+++
+ +    /// Where Chromium (Linux editing behavior) puts the caret for viewport point (x, y): the
+ +    /// inline root and byte offset in its text. In an inline root, see
+ +    /// [`Node::caret_offset_at_point`]. On blank page (a block with block children, or past the
+@@ -1378,6 +1388,16 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+ +    /// the last, down to an inline root: between two blocks that is the start of the one below,
+ +    /// under all the text its end.
+ +    fn caret_text_position(&self, x: f32, y: f32) -> Option<(NodeId, usize)> {
+++        // Blank under a column's last line is that line's, not the next column's: on a page of a
+++        // book, that one is off the screen. `flow`: the point's place in the root's flow, and the
+++        // end of the part of it that the point's column shows.
+++        let (y, mut flow) = match self.column_shown_at(x, y) {
+++            Some((at, start, end)) => {
+++                let on = at.min(end - 1.0).max(start);
+++                (y + on - at, Some((on, end)))
+++            }
+++            None => (y, None),
+++        };
+ +        let (mut node, mut x, mut y) = match self.hit(x, y) {
+ +            Some(hit) => {
+ +                let node = self.get_node(hit.node_id)?;
+@@ -1400,6 +1420,7 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+ +                (root, x, y)
+ +            }
+ +        };
+++        let mut end = f32::INFINITY;
+ +        loop {
+ +            if node.flags.is_inline_root() {
+ +                let l = node.final_layout();
+@@ -1414,13 +1435,18 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+ +                        s.clone_visibility() == style::computed_values::visibility::T::Visible
+ +                    })
+ +            });
+++            let bottom = flow.take().map_or(end, |(at, column_end)| y + column_end - at);
+++            let shown = |c: &&Node| c.final_layout().location.y < bottom;
+ +            let child = candidates
+ +                .clone()
+ +                .find(|c| y < c.final_layout().location.y + c.final_layout().size.height)
+++                .filter(shown)
+++                .or_else(|| candidates.clone().filter(shown).last())
+ +                .or_else(|| candidates.last())?;
+ +            let at = child.final_layout().location;
+ +            x = x - at.x + child.scroll_offset().x as f32;
+ +            y = y - at.y + child.scroll_offset().y as f32;
+++            end = bottom - at.y + child.scroll_offset().y as f32;
+ +            node = child;
+ +        }
+ +    }
+@@ -1438,6 +1464,11 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+ +    /// [`caret_position_from_point`](Self::caret_position_from_point) for a point in an inline
+ +    /// root's box only (on its text, or beside a line inside it): None on blank page.
+ +    pub fn caret_position_on_text(&self, x: f32, y: f32) -> Option<(NodeId, usize)> {
+++        if let Some((at, start, end)) = self.column_shown_at(x, y) {
+++            if at < start || at >= end {
+++                return None;
+++            }
+++        }
+ +        let (root, at) = self.find_text_position(x, y)?;
+ +        self.text_node_position(root, at)
+ +    }
+@@ -1493,7 +1524,7 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+      /// Set the text selection range (creates a new selection from anchor to focus)
+      pub fn set_text_selection(
+          &mut self,
+-@@ -2685,6 +3527,52 @@
++@@ -2685,6 +3558,52 @@
+          }
+      }
+  
+@@ -1546,7 +1577,7 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+      /// Get the parent ID and sibling index for a node if it's an anonymous block.
+      /// Returns (None, None) for non-anonymous blocks.
+      fn anonymous_block_location(&self, node_id: NodeId) -> (Option<NodeId>, Option<usize>) {
+-@@ -2724,6 +3612,13 @@
++@@ -2724,6 +3643,13 @@
+      }
+  
+      /// Clear the text selection
+@@ -1560,7 +1591,7 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+      pub fn clear_text_selection(&mut self) {
+          self.text_selection.clear();
+      }
+-@@ -2944,6 +3839,66 @@
++@@ -2944,6 +3870,66 @@
+  /// Snap a CSSOM geometry value to a 1/64px grid (the precision of Blink's `LayoutUnit`).
+  /// Layout values are accumulated in `f32`, so e.g. seven `55/7`-wide flex items would
+  /// otherwise end at `55.0000005` and appear to overflow their 55px container.
+@@ -1627,7 +1658,7 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+  fn snap_to_layout_unit(value: f64) -> f64 {
+      (value * 64.0).round() / 64.0
+  }
+-@@ -3508,6 +4463,58 @@
++@@ -3508,6 +4494,58 @@
+  }
+  
+  #[cfg(test)]
+@@ -1686,7 +1717,7 @@ diff -ruN blitz/packages/blitz-dom/src/document.rs blitz/packages/blitz-dom/src/
+  mod inline_with_only_block_children_tests {
+      use super::*;
+      use crate::qual_name;
+-@@ -3781,3 +4788,7 @@
++@@ -3781,3 +4819,7 @@
+          );
+      }
+  }
+@@ -1805,7 +1836,29 @@ diff -ruN blitz/packages/blitz-dom/src/events/mod.rs blitz/packages/blitz-dom/sr
+ diff -ruN blitz/packages/blitz-dom/src/events/pointer.rs blitz/packages/blitz-dom/src/events/pointer.rs
+ --- blitz/packages/blitz-dom/src/events/pointer.rs
+ +++ blitz/packages/blitz-dom/src/events/pointer.rs
+-@@ -204,6 +204,24 @@
++@@ -70,6 +70,10 @@
++     }
++ }
++ 
+++/// The fastest a fling starts, in CSS px per ms: Android's limit, 8000 px per s. The moves of a finger
+++/// that reach a busy page all at once look faster than any finger is.
+++const MAX_FLING: f64 = 8.0;
+++
++ impl PanState {
++     fn update(&mut self, time_ms: u64, screen_x: f32, screen_y: f32) -> (f64, f64) {
++         // Constrain panning to the axes permitted by the `touch-action` property. Positions are
++@@ -146,8 +150,8 @@
++                 return Some(FlingState {
++                     target: self.target,
++                     last_seen_time: time_ms as f64,
++-                    x_velocity: x_velocity as f64 * 2.0,
++-                    y_velocity: y_velocity as f64 * 2.0,
+++                    x_velocity: (x_velocity as f64 * 2.0).clamp(-MAX_FLING, MAX_FLING),
+++                    y_velocity: (y_velocity as f64 * 2.0).clamp(-MAX_FLING, MAX_FLING),
++                 });
++             }
++         }
++@@ -204,6 +208,24 @@
+      (allow_x, allow_y)
+  }
+  
+@@ -1830,7 +1883,7 @@ diff -ruN blitz/packages/blitz-dom/src/events/pointer.rs blitz/packages/blitz-do
+  pub(crate) fn handle_pointermove<F: FnMut(DomEvent)>(
+      doc: &mut BaseDocument,
+      target: NodeId,
+-@@ -216,11 +234,16 @@
++@@ -216,11 +238,16 @@
+  
+      let mut changed = doc.set_hover_to(x, y);
+  
+@@ -1849,7 +1902,7 @@ diff -ruN blitz/packages/blitz-dom/src/events/pointer.rs blitz/packages/blitz-do
+              match event.id {
+                  BlitzPointerId::Mouse | BlitzPointerId::Pen => {
+                      if let Some(mousedown_node_id) = doc.mousedown_node_id {
+-@@ -248,8 +271,9 @@
++@@ -248,8 +275,9 @@
+                  BlitzPointerId::Finger(_) => {
+                      let (allow_x, allow_y) = touch_action_pan_axes(doc, target);
+                      // If `touch-action` forbids panning on both axes (e.g. `touch-action: none`)
+@@ -1861,7 +1914,7 @@ diff -ruN blitz/packages/blitz-dom/src/events/pointer.rs blitz/packages/blitz-do
+                          doc.drag_mode = DragMode::Panning(PanState {
+                              target,
+                              last_x: event.screen_x(),
+-@@ -335,7 +359,8 @@
++@@ -335,7 +363,8 @@
+  
+      let final_layout = el.layout_data().final_layout;
+      if let SpecialElementData::TextInput(ref mut text_input_data) = el.special_data {
+@@ -1871,7 +1924,7 @@ diff -ruN blitz/packages/blitz-dom/src/events/pointer.rs blitz/packages/blitz-do
+              return changed;
+          }
+  
+-@@ -408,6 +433,8 @@
++@@ -408,6 +437,8 @@
+      // Update mousedown tracking for next click and selection drag detection
+      doc.last_mousedown_time = Some(Instant::now());
+      doc.mousedown_position = taffy::Point { x, y };
+@@ -1880,7 +1933,7 @@ diff -ruN blitz/packages/blitz-dom/src/events/pointer.rs blitz/packages/blitz-do
+      doc.drag_mode = DragMode::None;
+      doc.scroll_animation = ScrollAnimationState::None;
+  
+-@@ -499,13 +526,20 @@
++@@ -499,13 +530,20 @@
+      match click_target {
+          ClickTarget::Disabled => (),
+          ClickTarget::SelectableText => {
+@@ -1903,7 +1956,7 @@ diff -ruN blitz/packages/blitz-dom/src/events/pointer.rs blitz/packages/blitz-do
+          }
+          ClickTarget::TextInput {
+              content_box_offset,
+-@@ -553,6 +587,41 @@
++@@ -553,6 +591,41 @@
+      }
+  }
+  
+@@ -1945,7 +1998,7 @@ diff -ruN blitz/packages/blitz-dom/src/events/pointer.rs blitz/packages/blitz-do
+  pub(crate) fn handle_pointerup<F: FnMut(DomEvent)>(
+      doc: &mut BaseDocument,
+      target: NodeId,
+-@@ -598,6 +667,14 @@
++@@ -598,6 +671,14 @@
+          }
+      }
+  
+@@ -1960,7 +2013,7 @@ diff -ruN blitz/packages/blitz-dom/src/events/pointer.rs blitz/packages/blitz-do
+      // Dispatch a click event
+      if do_click && event.button == MouseEventButton::Main {
+          dispatch_event(DomEvent::new(target, DomEventData::Click(event.clone())));
+-@@ -804,6 +881,11 @@
++@@ -804,6 +885,11 @@
+                  _ => {}
+              }
+  
+@@ -1987,7 +2040,7 @@ diff -ruN blitz/packages/blitz-dom/src/form.rs blitz/packages/blitz-dom/src/form
+ diff -ruN blitz/packages/blitz-dom/src/layout/columns.rs blitz/packages/blitz-dom/src/layout/columns.rs
+ --- blitz/packages/blitz-dom/src/layout/columns.rs
+ +++ blitz/packages/blitz-dom/src/layout/columns.rs
+-@@ -0,0 +1,461 @@
++@@ -0,0 +1,470 @@
+ +//! Columns of the root element: CSS multi-column with `column-fill: auto` and a definite height,
+ +//! as foliate-js's paginator styles an EPUB section (one column per page, the columns overflowing
+ +//! to the right, the iframe as wide as all of them).
+@@ -2060,6 +2113,15 @@ diff -ruN blitz/packages/blitz-dom/src/layout/columns.rs blitz/packages/blitz-do
+ +        (x - dx, y - dy)
+ +    }
+ +
+++    /// The part of the flow that the column at `x` shows, `[start, end)` in root border-box
+++    /// coordinates, and how much lower the flow is than the column (see [`offset`](Self::offset)).
+++    pub fn shown_at(&self, x: f32) -> (f32, f32, f32) {
+++        let i = self.column_at_x(x);
+++        let (start, end) = self.visible_slice(i);
+++        let (top, down) = (self.content_top, -self.offset(i).1);
+++        (top + start, top + end, down)
+++    }
+++
+ +    /// A rect of the flow (document coordinates) as the fragments the columns paint.
+ +    pub fn fragments(&self, rect: BoundingRect) -> Vec<BoundingRect> {
+ +        let base = f64::from(self.origin.1 + self.content_top);
+@@ -4561,6 +4623,15 @@ diff -ruN blitz/packages/blitz-dom/src/lib.rs blitz/packages/blitz-dom/src/lib.r
+  pub use crate::layout::replaced::IntrinsicSizes;
+  pub use crate::layout::text_transform::{full_size_kana, full_width};
+  #[cfg(feature = "custom-widget")]
++@@ -104,7 +107,7 @@
++ pub use mutator::DocumentMutator;
++ pub use node::{Attribute, DocumentData, ElementData, Node, NodeData, TextNodeData};
++ pub use parley::FontContext;
++-pub use scrolling::{ScrollBehavior, ScrollLogicalPosition};
+++pub use scrolling::{GLIDE, ScrollBehavior, ScrollLogicalPosition};
++ pub use tree::NodeTree;
++ 
++ /// Convert a Blitz [`NodeId`] into a [`taffy::NodeId`] (which wraps a `u64`).
+ diff -ruN blitz/packages/blitz-dom/src/mutator.rs blitz/packages/blitz-dom/src/mutator.rs
+ --- blitz/packages/blitz-dom/src/mutator.rs
+ +++ blitz/packages/blitz-dom/src/mutator.rs
+@@ -6230,7 +6301,30 @@ diff -ruN blitz/packages/blitz-dom/src/resolve.rs blitz/packages/blitz-dom/src/r
+ diff -ruN blitz/packages/blitz-dom/src/scrolling.rs blitz/packages/blitz-dom/src/scrolling.rs
+ --- blitz/packages/blitz-dom/src/scrolling.rs
+ +++ blitz/packages/blitz-dom/src/scrolling.rs
+-@@ -298,6 +298,7 @@
++@@ -7,6 +7,8 @@
++ use stylo_taffy::CopyStyleGetters;
++ use web_time::{SystemTime, UNIX_EPOCH};
++ 
+++use std::sync::atomic::{AtomicBool, Ordering};
+++
++ use crate::BaseDocument;
++ use crate::util::Point;
++ 
++@@ -111,6 +113,13 @@
++     ScrollTo(ScrollToState),
++ }
++ 
+++/// Whether a fling is shown on its way. An e-ink screen turns it off for all documents: it can't draw
+++/// a glide, only a row of refreshes that each hold up the next.
+++pub static GLIDE: AtomicBool = AtomicBool::new(true);
+++
+++/// The frame that a fling's slowing down is measured in, at 60 Hz.
+++const FLING_FRAME_MS: f64 = 1000.0 / 60.0;
+++
++ /// Cubic ease-in-out easing function, mapping a normalised time `t` in `[0, 1]`
++ /// to an eased progress value in `[0, 1]`. Used to give smooth scrolls a natural
++ /// acceleration/deceleration curve.
++@@ -298,6 +307,7 @@
+                  if offset == initial {
+                      return false;
+                  }
+@@ -6238,7 +6332,7 @@ diff -ruN blitz/packages/blitz-dom/src/scrolling.rs blitz/packages/blitz-dom/src
+  
+                  if let Some(root) = self.try_root_element() {
+                      let root_id = root.id;
+-@@ -332,6 +333,7 @@
++@@ -332,6 +342,7 @@
+                  let scroll_height = node.scroll_height();
+                  let layout = *node.final_layout();
+                  self.nodes.bump_geometry_generation();
+@@ -6246,7 +6340,7 @@ diff -ruN blitz/packages/blitz-dom/src/scrolling.rs blitz/packages/blitz-dom/src
+                  let event = BlitzScrollEvent {
+                      scroll_top: offset.y,
+                      scroll_left: offset.x,
+-@@ -410,7 +412,7 @@
++@@ -410,7 +421,7 @@
+          scroll_y: f64,
+          dispatch_event: &mut dyn FnMut(DomEvent),
+      ) -> bool {
+@@ -6255,7 +6349,7 @@ diff -ruN blitz/packages/blitz-dom/src/scrolling.rs blitz/packages/blitz-dom/src
+              ScrollRequest {
+                  target: anchor_node_id.map_or(ScrollTarget::Viewport, ScrollTarget::Node),
+                  amount: ScrollAmount::By(Point {
+-@@ -425,7 +427,32 @@
++@@ -425,7 +436,32 @@
+                  interrupt_animation: true,
+              },
+              dispatch_event,
+@@ -6289,6 +6383,74 @@ diff -ruN blitz/packages/blitz-dom/src/scrolling.rs blitz/packages/blitz-dom/src
+      }
+  
+      /// Duration (in milliseconds) of an animated scroll.
++@@ -487,21 +523,28 @@
++                     })
++                     .unwrap_or((false, false));
++                 let (min, max) = node.scroll_range();
+++                // An `overflow: hidden` axis that only scripts scroll stays where they put it: a
+++                // user scroll passing through on its way up the chain doesn't take it to 0.
+++                let current = *node.scroll_offset();
+++                let still = match include_hidden {
+++                    true => Point::ZERO,
+++                    false => current,
+++                };
++                 let min = Point {
++-                    x: if can_x_scroll { min.x } else { 0.0 },
++-                    y: if can_y_scroll { min.y } else { 0.0 },
+++                    x: if can_x_scroll { min.x } else { still.x },
+++                    y: if can_y_scroll { min.y } else { still.y },
++                 };
++                 let max = Point {
++                     x: match can_x_scroll {
++                         true => max.x,
++-                        false => 0.0,
+++                        false => still.x,
++                     },
++                     y: match can_y_scroll {
++                         true => max.y,
++-                        false => 0.0,
+++                        false => still.y,
++                     },
++                 };
++-                (*node.scroll_offset(), min, max)
+++                (current, min, max)
++             }
++         }
++     }
++@@ -728,17 +771,26 @@
++ 
++                 let time_diff_ms = time_ms - fling_state.last_seen_time;
++ 
++-                // 0.95 @ 60fps normalized to actual frame times
++-                let deceleration = 1.0 - ((0.05 / 16.66666) * time_diff_ms);
+++                // The velocity falls to 0.95 of itself in 1/60 s, however long the frame took, and
+++                // the fling moves by what that adds up to. A straight line through the first frame
+++                // (`1 - 0.05 * frames`) is below zero for a frame over 1/3 s: a fling in a page
+++                // that is slow to draw turned round, and went faster each time.
+++                //
+++                // Without the glide nothing is kept: the fling lands where it would have ended.
+++                let kept = if GLIDE.load(Ordering::Relaxed) {
+++                    0.95_f64.powf(time_diff_ms.max(0.0) / FLING_FRAME_MS)
+++                } else {
+++                    0.0
+++                };
+++                let moving_ms = (1.0 - kept) * FLING_FRAME_MS / -(0.95_f64.ln());
++ 
++-                fling_state.x_velocity *= deceleration;
++-                fling_state.y_velocity *= deceleration;
+++                let dx = fling_state.x_velocity * moving_ms;
+++                let dy = fling_state.y_velocity * moving_ms;
+++                fling_state.x_velocity *= kept;
+++                fling_state.y_velocity *= kept;
++                 fling_state.last_seen_time = time_ms;
++                 let fling_state = fling_state.clone();
++ 
++-                let dx = fling_state.x_velocity * time_diff_ms;
++-                let dy = fling_state.y_velocity * time_diff_ms;
++-
++                 self.scroll_chain_by(Some(fling_state.target), dx, dy, &mut |_| {});
++                 if fling_state.x_velocity.abs() < 0.1 && fling_state.y_velocity.abs() < 0.1 {
++                     self.scroll_animation = ScrollAnimationState::None;
+ diff -ruN blitz/packages/blitz-dom/src/stylo.rs blitz/packages/blitz-dom/src/stylo.rs
+ --- blitz/packages/blitz-dom/src/stylo.rs
+ +++ blitz/packages/blitz-dom/src/stylo.rs
+@@ -8746,7 +8908,7 @@ diff -ruN blitz/packages/blitz-paint/src/text.rs blitz/packages/blitz-paint/src/
                                   deco: entry.decoration.clone().unwrap(),
                                   min_x: f64::INFINITY,
                                   max_x: f64::NEG_INFINITY,
@@ -2371,7 +3732,7 @@ index 04bffde..79cfa65 100644
   
   /// Draw selection highlight rectangles for the given byte range in a layout.
   /// Uses Parley's Selection type for accurate geometry calculation.
-@@ -8765,10 +8765,33 @@ diff -ruN blitz/packages/blitz-paint/src/text.rs blitz/packages/blitz-paint/src/
+@@ -8765,10 +8927,33 @@ diff -ruN blitz/packages/blitz-paint/src/text.rs blitz/packages/blitz-paint/src/
       let focus = Cursor::from_byte_index(layout, selection_end, Affinity::Downstream);
       let selection = Selection::new(anchor, focus);
   
@@ -2421,10 +3782,23 @@ index 393f160..02b9876 100644
      "turso:default",
      "fs:default",
 diff --git a/apps/readest-lite/src-tauri/src/main.rs b/apps/readest-lite/src-tauri/src/main.rs
-index 4051b19..7cf2353 100644
+index 4051b19..39f2468 100644
 --- a/apps/readest-lite/src-tauri/src/main.rs
 +++ b/apps/readest-lite/src-tauri/src/main.rs
-@@ -182,6 +182,45 @@ fn plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+@@ -72,6 +72,12 @@ fn set_webview_info(user_agent: String) {
+     let _ = user_agent;
+ }
+ 
++/// `location.reload()` and a new address: the page is loaded again, as the error page asks for.
++#[tauri::command]
++fn load_page<R: tauri::Runtime>(webview: tauri::Webview<R>, url: tauri::Url) {
++    let _ = webview.navigate(url);
++}
++
+ #[tauri::command]
+ fn is_updater_disabled() -> bool {
+     true
+@@ -182,6 +188,45 @@ fn plugins<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
  #[global_allocator]
  static ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
  
@@ -2470,7 +3844,13 @@ index 4051b19..7cf2353 100644
  fn main() {
      plugins(tauri::Builder::<tauri_runtime_blitz::BlitzRuntime>::new())
          .register_asynchronous_uri_scheme_protocol(range_file::SCHEME, range_file::handle)
-@@ -194,6 +233,8 @@ fn main() {
+@@ -189,11 +234,14 @@ fn main() {
+             get_executable_dir,
+             set_webview_info,
+             is_updater_disabled,
++            load_page,
+             get_environment_variable,
+             get_webview_version,
              spawn_fresh_browser,
              set_web_browser_status,
              allow_paths_in_scopes,
@@ -2479,10 +3859,15 @@ index 4051b19..7cf2353 100644
              transfer::download_file,
              transfer::upload_file,
              epub_parser::parse_epub_metadata,
-@@ -236,6 +277,16 @@ fn main() {
+@@ -236,6 +284,21 @@ fn main() {
                  let ua = format!("Mozilla/5.0 (Linux; Readest Lite; {device}) Blitz QuickJS");
                  script.push_str(&format!(" navigator.userAgent = {};", serde_json::to_string(&ua)?));
              }
++            // READEST_LITE_NO_AUDIO=1 (the reMarkable's launcher): the device can play no sound, so
++            // Readest shows nothing for it (`__READEST_NO_AUDIO`).
++            if std::env::var("READEST_LITE_NO_AUDIO").as_deref() == Ok("1") {
++                script.push_str(" window.__READEST_NO_AUDIO = true;");
++            }
 +            // READEST_LITE_NMCLI (the reMarkable's launcher): what syncs asks `wake_wifi` first
 +            // (`__READEST_WIFI`).
 +            if tauri_runtime_blitz::wifi::managed() {

@@ -411,66 +411,6 @@ index c2fb290..0da9810 100644
      } catch (err) {
        console.error('Error updating new books:', err);
      } finally {
-diff --git a/apps/readest-app/src/app/reader/components/ReaderContent.tsx b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
-index 63b2737..5c04c63 100644
---- a/apps/readest-app/src/app/reader/components/ReaderContent.tsx
-+++ b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
-@@ -19,6 +19,8 @@ import { SystemSettings } from '@/types/settings';
- import { parseOpenWithFiles } from '@/helpers/openWith';
- import { getCurrentWindow } from '@tauri-apps/api/window';
- import { UnlistenFn } from '@tauri-apps/api/event';
-+import { hasUnsent, sendUnsent } from '@/services/unsentSync';
-+import { managesWifi, wakeWifi } from '@/services/wifi';
- import { tauriHandleClose, tauriHandleOnCloseWindow } from '@/utils/window';
- import { isTauriAppPlatform } from '@/services/environment';
- import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
-@@ -276,8 +278,8 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
-     }
- 
-     let unlistenOnCloseWindow: Promise<UnlistenFn>;
--    if (appService?.hasWindow) {
--      unlistenOnCloseWindow = tauriHandleOnCloseWindow(handleCloseBooks).catch((error) => {
-+    if (appService?.hasWindow || managesWifi()) {
-+      unlistenOnCloseWindow = tauriHandleOnCloseWindow(closeAndSync).catch((error) => {
-         console.info('Failed to register close-window listener:', error);
-         return () => {};
-       });
-@@ -302,11 +304,14 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
-   // keep the window open with the book already torn down. Its other saves then
-   // fail as well: they share the question, and a No stands for all of them.
-   const retrySaveRef = useRef<Promise<boolean> | undefined>(undefined);
-+  // A tablet takes the window away before the app may close: nobody is left to ask.
-+  const windowGoneRef = useRef(false);
-   const saveOrAsk = async (save: () => Promise<void>) => {
-     try {
-       await save();
-     } catch (error) {
-       console.error('Failed to save on closing:', error);
-+      if (windowGoneRef.current) return;
-       retrySaveRef.current ??= appService?.ask(
-         _('Your latest changes could not be saved. Try again before closing?'),
-       );
-@@ -454,6 +459,20 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
-     return closingBooksRef.current;
-   };
- 
-+  // The app is closing, with its window already gone on a tablet that has Wi-Fi off: what was read
-+  // still goes out, within reason. What doesn't get through goes at the next start.
-+  const closeAndSync = async () => {
-+    windowGoneRef.current = managesWifi();
-+    await handleCloseBooks();
-+    if (!hasUnsent() || !appService) return;
-+    const within = (ms: number, work: Promise<void>) =>
-+      Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, ms))]);
-+    const sync = async () => {
-+      if (await wakeWifi()) await within(15_000, sendUnsent(appService, true));
-+    };
-+    await within(50_000, sync());
-+  };
-+
-   // Leave once (B is easy to press twice): the reader is still mounted while the
-   // books close and then while the library loads. Only a leave that didn't
-   // happen can be tried again.
 diff --git a/apps/readest-app/src/app/reader/components/ViewMenu.tsx b/apps/readest-app/src/app/reader/components/ViewMenu.tsx
 index 0341321..9a6e375 100644
 --- a/apps/readest-app/src/app/reader/components/ViewMenu.tsx
@@ -1148,10 +1088,33 @@ index 0000000..14bfbeb
 +  return true;
 +};
 diff --git a/apps/readest-app/src/types/settings.ts b/apps/readest-app/src/types/settings.ts
-index 661c1b5..7f02ad8 100644
+index 661c1b5..a2ec652 100644
 --- a/apps/readest-app/src/types/settings.ts
 +++ b/apps/readest-app/src/types/settings.ts
-@@ -721,6 +721,8 @@ export interface SystemSettings {
+@@ -17,8 +17,11 @@ import type { AnkiProfileSettings } from '@/services/vocabulary/types';
+ 
+ export type ThemeType = 'light' | 'dark' | 'auto';
+ export type LibraryViewModeType = 'grid' | 'list';
+-/** Masonry lays grid tiles out at each cover's own height (#8264). */
+-export type LibraryLayoutType = LibraryViewModeType | 'masonry';
++/**
++ * Masonry lays grid tiles out at each cover's own height (#8264). Compact is a grid of covers alone,
++ * each with its progress along the bottom edge, for e-ink; where it isn't known it shows as Grid.
++ */
++export type LibraryLayoutType = LibraryViewModeType | 'masonry' | 'compact';
+ export const LibrarySortByType = {
+   Custom: 'custom',
+   Title: 'title',
+@@ -629,7 +632,7 @@ export interface SystemSettings {
+   /** Mouse wheel down turns to the previous page in paginated mode (#6439). */
+   reverseWheelPaging: boolean;
+   /** Hide the e-ink library's Previous/Next buttons; keys still page. */
+-  hideBookshelfPageButtons: boolean;
++  hideBookshelfPager: boolean;
+   alwaysShowStatusBar: boolean;
+   openLastBooks: boolean;
+   lastOpenBooks: string[];
+@@ -721,6 +724,8 @@ export interface SystemSettings {
    metadataDescriptionCollapsed: boolean;
    metadataStatsCollapsed: boolean;
    lastSyncedAtBooks: number;
@@ -1172,3 +1135,63 @@ index a6bc210..497de4b 100644
    'lastSyncedAtConfigs',
    'lastSyncedAtNotes',
    'lastSyncedAtReplicas',
+diff --git a/apps/readest-app/src/app/reader/components/ReaderContent.tsx b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+index 63b2737..5c04c63 100644
+--- a/apps/readest-app/src/app/reader/components/ReaderContent.tsx
++++ b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+@@ -19,6 +19,8 @@ import { SystemSettings } from '@/types/settings';
+ import { parseOpenWithFiles } from '@/helpers/openWith';
+ import { getCurrentWindow } from '@tauri-apps/api/window';
+ import { UnlistenFn } from '@tauri-apps/api/event';
++import { hasUnsent, sendUnsent } from '@/services/unsentSync';
++import { managesWifi, wakeWifi } from '@/services/wifi';
+ import { tauriHandleClose, tauriHandleOnCloseWindow } from '@/utils/window';
+ import { isTauriAppPlatform } from '@/services/environment';
+ import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
+@@ -276,8 +278,8 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     }
+ 
+     let unlistenOnCloseWindow: Promise<UnlistenFn>;
+-    if (appService?.hasWindow) {
+-      unlistenOnCloseWindow = tauriHandleOnCloseWindow(handleCloseBooks).catch((error) => {
++    if (appService?.hasWindow || managesWifi()) {
++      unlistenOnCloseWindow = tauriHandleOnCloseWindow(closeAndSync).catch((error) => {
+         console.info('Failed to register close-window listener:', error);
+         return () => {};
+       });
+@@ -302,11 +304,14 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+   // keep the window open with the book already torn down. Its other saves then
+   // fail as well: they share the question, and a No stands for all of them.
+   const retrySaveRef = useRef<Promise<boolean> | undefined>(undefined);
++  // A tablet takes the window away before the app may close: nobody is left to ask.
++  const windowGoneRef = useRef(false);
+   const saveOrAsk = async (save: () => Promise<void>) => {
+     try {
+       await save();
+     } catch (error) {
+       console.error('Failed to save on closing:', error);
++      if (windowGoneRef.current) return;
+       retrySaveRef.current ??= appService?.ask(
+         _('Your latest changes could not be saved. Try again before closing?'),
+       );
+@@ -454,6 +459,20 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     return closingBooksRef.current;
+   };
+ 
++  // The app is closing, with its window already gone on a tablet that has Wi-Fi off: what was read
++  // still goes out, within reason. What doesn't get through goes at the next start.
++  const closeAndSync = async () => {
++    windowGoneRef.current = managesWifi();
++    await handleCloseBooks();
++    if (!hasUnsent() || !appService) return;
++    const within = (ms: number, work: Promise<void>) =>
++      Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, ms))]);
++    const sync = async () => {
++      if (await wakeWifi()) await within(15_000, sendUnsent(appService, true));
++    };
++    await within(50_000, sync());
++  };
++
+   // Leave once (B is easy to press twice): the reader is still mounted while the
+   // books close and then while the library loads. Only a leave that didn't
+   // happen can be tried again.

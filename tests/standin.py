@@ -2,7 +2,7 @@
 
 Follows rm-appload 0.6.0 (src/qtfb/common.h and fbmanagement.cpp): the socket /tmp/qtfb.sock, the
 24- and 32-byte messages, shared memory filled with white, and the 1-second pause on a change of
-refresh mode. It starts the packaged app the way AppLoad does (run.sh, with QTFB_KEY), and fails a
+refresh mode and on a full refresh. It starts the packaged app the way AppLoad does (run.sh, with QTFB_KEY), and fails a
 test at once when the app breaks the protocol. What it can't show: the e-ink panel, the real touch
 and pen hardware, and AppLoad's own behaviour inside the tablet's interface.
 
@@ -86,6 +86,9 @@ class AppLoad:
                     self.updates.append((time.time(), x, y, w, h))
             elif m[0] == 5:
                 self.messages.append((5, struct.unpack_from('=i', m, 4)[0])); time.sleep(1)
+            elif m[0] == 6:
+                with self.lock: self.messages.append((6, time.time(), bool((self.panel == 255).all())))
+                time.sleep(1)
             else: self._fail(f'a message of type {m[0]}')
 
     # --- a person at the screen
@@ -146,6 +149,7 @@ class AppLoad:
             if l.startswith('VmRSS'): return int(l.split()[1]) / 1024
 
     # --- closing
+    WIPE = 1.6   # the window is wiped before it goes (qtfb.rs: WHITE and REFRESH)
     def term(self, timeout=5, hang_up=False):
         """AppLoad's own close button: SIGTERM to the process it started; it may close the window's socket too."""
         t = time.time(); os.kill(self.app.pid, signal.SIGTERM)
@@ -190,15 +194,18 @@ def lines(img):
 def line(img, y, x0=300, x1=900):
     """A drag along the line of text nearest y (a point on the Paper Pro's screen) that is long enough."""
     a, b = at(x0, 0)[0], at(x1, 0)[0]; k = int(8 * MODEL.scale); dark = lambda v, x: (img[v - k:v + k, max(0, x - 2 * k):x + 2 * k] < 110).any()
-    y = min((v for v in lines(img) if dark(v, a) and dark(v, b)), key=lambda v: abs(v - at(0, y)[1])); return a, y, b, y
+    y = min((v for v in lines(img) if dark(v, a) and dark(v, b)), key=lambda v: abs(v - at(0, y)[1]))
+    # A long press on a full stop or a comma selects no word: start on the first letter from there on.
+    letter = lambda x: (img[y - 2 * k:y + 2 * k, x - 1:x + 2] < 110).all(axis=2).any(axis=1).sum() > k
+    return next((x for x in range(int(a), int(b)) if letter(x)), a), y, b, y
 
 def area(n):
     """That many of the Paper Pro's pixels, on this model."""
     return n * W * H / (1620 * 2160)
 
 def cover(img):
-    """A point on a book cover near the middle of the library's first column."""
-    x = int(W * .15); col = img[:, x].astype(int); k = int(40 * MODEL.scale)
+    """A point on a book cover of the library's first column, near the middle: left of its cloud button."""
+    x = int(W * .1); col = img[:, x].astype(int); k = int(40 * MODEL.scale)
     on = np.convolve(col.max(axis=1) - col.min(axis=1) > 30, np.ones(k), 'same') > k - 5
     return (x, int(min(np.where(on)[0], key=lambda y: abs(y - H * .45)))) if on.any() else None
 

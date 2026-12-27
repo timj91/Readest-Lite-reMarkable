@@ -37,11 +37,10 @@ class Size(unittest.TestCase):
             self.assertLess(xs[0], x0 + self.px(6)); self.assertGreater(xs[-1], x1 - self.px(6)); self.assertGreater(xs[0], x0 - self.px(110)); self.assertLess(xs[-1], x1 + self.px(110))
             out = a.do(a.tap, self.w * .5, self.h * .5)
             S.save(one, f'{self.n}-{tag}-before'); a.shot(f'{self.n}-{tag}-closed')
-            # Repainting a strip can leave the faint top row off an f (cairo clips a run to its unhinted size; Lite does it everywhere).
-            # Nothing more than that may stay: no spot taller than one row (two on the reMarkable 1 and 2) or wider than an f, none of it dark, few in all.
-            left = np.abs(out.astype(int) - one).max(axis=2); on = left > 0; k = S.place(1, 1, 2)
-            self.assertFalse((on[k:] & on[:-k]).any(), "the selection didn't close"); self.assertLess(left.max(), 128)
-            self.assertLess(max((len(r) for row in on[on.any(axis=1)] for r in ''.join('x' if v else ' ' for v in row).split()), default=0), self.px(12)); self.assertLess(on.sum(), S.area(300))
+            # Repainting a strip can leave the faint outer column off the first or last letter of a run (cairo sizes a run without its fractions
+            # of a pixel). Nothing more than that may stay: no spot wider than one column, none of it dark, few in all.
+            left = np.abs(out.astype(int) - one).max(axis=2); on = left > 0
+            self.assertFalse((on[:, 1:] & on[:, :-1]).any(), "the selection didn't close"); self.assertLess(left.max(), 128); self.assertLess(on.sum(), S.area(300))
 
     def test_the_finger_selects_what_it_touches(self): self.marks(S.TOUCH, 'finger')
     def test_the_pen_selects_what_it_touches(self): self.marks(S.PEN, 'pen')

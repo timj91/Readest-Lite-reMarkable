@@ -1,5 +1,28 @@
 # Changes
 
+## 0.1.8
+
+Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0.
+
+- The library shows pages of whole covers instead of a scrolling list, while E-Ink Mode is on. A swipe or a button turns one page. A bar shows the page and the number of books. Paging comes from Readest ([#9361](https://github.com/readest/readest/pull/9361), [#9464](https://github.com/readest/readest/pull/9464)).
+- Covers in the library stand closer together. With automatic columns, a page of books has 12 on the Move and 24 on the Paper Pro.
+- Compact, a new display mode of the library for E-Ink Mode, shows covers without titles, with the reading progress in a bar below each: 16 books on a page on the Move, 42 on the Paper Pro.
+- Lists stop when the finger lifts. A large library could go back to its top after a flick.
+- The screen is cleared when the app closes, and when AppLoad's bar is pulled down. Covers stayed visible on the tablet's own screens. Closing takes about 1.6 seconds longer.
+- A highlight that is dragged past the end of a page goes on into the next page. The book could jump back by many pages, and the change was lost.
+- On the Paper Pro, a new selection that is dragged into the bottom corner turns the page.
+- When a selection is closed, the letter "f" keeps its top rows of pixels.
+- With Override Book Layout on, a book that marks most of its text as quotations is centered. Its text stood too far to the right.
+- The drop-down lists in Settings open, and a second tap closes them.
+- The font lists show only fonts that are on the tablet, each in its own look. Libron, Sourcerer, Roboto, Open Sans, and Noto Sans Mono are added. Before, most fonts in the lists were drawn in one serif font. Books set to Readest's default sans-serif font now show in Roboto instead of Noto Sans.
+- Closing the color picker of a highlight color no longer ends in the error page. Dragging in the color picker works.
+- The error page fits the Move's screen, and Try Again returns to the open book.
+- The contents list of a book has less space between its rows.
+- The reading progress bar is gray.
+- The controls for audio and Read Aloud are hidden. The app plays no sound.
+- The sidebar of a book takes less processor time to draw.
+- Tested in an emulator, for the Paper Pro and the Move. An earlier test build of 0.1.8 was checked on a Move. 0.1.8 hasn't been confirmed on a Paper Pro yet. The build for the reMarkable 1 and 2 wasn't tested; 0.1.3 was the last version tested for them, in an emulator.
+
 ## 0.1.7
 
 Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0.
