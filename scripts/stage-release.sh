@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 URL=${URL:-https://github.com/timj91/Readest-Lite-reMarkable} DIST=$PWD/dist COMMIT=$(git rev-parse HEAD) B=release-files-$V
 NAME=$(git config user.name) MAIL=$(git config user.email)
 grep -qx "VERSION=$V" scripts/install.sh || { echo "scripts/install.sh installs another version"; exit 1; }
-for f in "$DIST"/readest-lite-*.tar.gz; do
+for f in "$DIST"/readest-lite-{paper-pro,rm1-rm2}.tar.gz; do
 	about=$(tar -xOzf "$f" readest-lite/readest-lite | grep -ao "Readest Lite for reMarkable [0-9][0-9.]*\(-test[0-9]*\)\?" | sort -u)
 	[ "$about" = "Readest Lite for reMarkable $V" ] || { echo "$(basename "$f") says it is: $about"; exit 1; }
 done
