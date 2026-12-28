@@ -301,7 +301,7 @@ SOUND = """(() => { if (window !== window.top) return; const told = new Set(), w
   const all = (s, e = document) => [...e.querySelectorAll(s)], seen = (e) => { const b = e.getBoundingClientRect(); return b.width > 1 && b.height > 1; };
   const look = () => { for (const e of all('body *')) { if (!e.closest || e.closest('foliate-view, script, style')) continue;
     const own = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join(''), at = e.localName === 'option' ? e.parentElement : e;
-    for (const t of [own, e.getAttribute('aria-label'), e.getAttribute('title')]) if (t && /\\bTTS\\b|to speech|audio|podcast|speak|aloud|\\bvoices?\\b|narrat|pronunciation/i.test(t) && !told.has(t) && seen(at)) { told.add(t); console.log('SOUND ' + t); } } };
+    for (const t of [own, e.getAttribute('aria-label'), e.getAttribute('title')]) if (t && /WORDS/i.test(t) && !told.has(t) && seen(at)) { told.add(t); console.log('SOUND ' + t); } } };
   setInterval(look, 400);
   const by = (n) => all('button, [role=button], [role=menuitem], summary').find((e) => seen(e) && (e.getAttribute('aria-label') === n || e.textContent.trim().startsWith(n)));
   const open = async (n) => { for (let i = 0; i < 20 && !by(n); i++) await wait(200); if (!by(n)) { console.log('NO ' + n); return false; } by(n).click(); await wait(1500); look(); console.log('SAW ' + n); return true; };
@@ -315,9 +315,26 @@ SOUND = """(() => { if (window !== window.top) return; const told = new Set(), w
     await open('Select Books'); all('[role=button][aria-label], .book-item').filter(seen)[0]?.click(); await wait(1500); look(); console.log('WALKED'); };
   WALKER })();"""
 
+# From the library's menu to the About window, and what stands in it.
+ABOUT = """(() => { if (window !== window.top) return; const wait = (ms) => new Promise((r) => setTimeout(r, ms)), by = (t) => [...document.querySelectorAll('button, [role=menuitem], [role=button]')].find((e) => (e.getAttribute('aria-label') || e.textContent).trim().startsWith(t));
+  (async () => { for (const n of ['Settings Menu', 'About']) { while (!by(n)) await wait(200); by(n).click(); await wait(1000); }
+    let e; while (!(e = [...document.querySelectorAll('body *')].find((x) => !x.children.length && /for reMarkable/.test(x.textContent)))) await wait(200); await wait(800); console.log('ABOUT ' + e.textContent.trim()); })(); })();"""
+
+class About(unittest.TestCase):
+    def test_the_about_window_names_the_build(self):
+        """The version, and for a test build its number. scripts/stage-release.sh refuses a download with one."""
+        with open(S.APP + '/readest-lite', 'rb') as f: build = set(re.findall(rb'Readest Lite for reMarkable [0-9.]+(?:-test[0-9]+)?', f.read()))
+        self.assertEqual(len(build), 1, build)
+        with open('/tmp/about.js', 'w') as f: f.write(ABOUT)
+        with S.AppLoad(F.moby('about', isColorEink=True), [], env={'BLITZ_TAURI_INIT': '/tmp/about.js'}) as a:
+            t = time.time()
+            while 'log: ABOUT' not in a.log() and time.time() - t < 60: time.sleep(.3)
+            time.sleep(1); a.shot('about'); self.note = re.search(r'log: ABOUT (.*)', a.log())[1]; self.assertIn(build.pop().decode(), self.note); a.check()
+
 class NoSound(unittest.TestCase):
+    WORDS = r'\bTTS\b|to speech|audio|podcast|speak|aloud|\bvoices?\b|narrat|pronunciation'
     def walk(self, d, books, walker, reach=None):
-        with open('/tmp/sound.js', 'w') as f: f.write(SOUND.replace('WALKER', walker))
+        with open('/tmp/sound.js', 'w') as f: f.write(SOUND.replace('WALKER', walker).replace('WORDS', self.WORDS))
         with S.AppLoad(d, books, env={'BLITZ_TAURI_INIT': '/tmp/sound.js'}) as a:
             a.settle(need=3, quiet=4)
             if reach: reach(a)
@@ -331,7 +348,7 @@ class NoSound(unittest.TestCase):
         kept = dict(ttsRate=1.35, ttsVoice='a-voice', annotationQuickAction='tts', enableAnnotationQuickActions=False, annotationToolbarItems=['copy', 'tts', 'highlight'])
         d = F.moby('no-sound', isColorEink=True, **kept)
         def reach(a):
-            a.do(a.drag, *S.line(a.shot(), S.H * .5), hold=1.2); time.sleep(3); a.shot('no-sound-selection'); a.tap(*BAR); time.sleep(4); img = a.shot(); x, y = map(int, MENU)   # the tap that lets go of the text may bring the bars too
+            a.do(a.drag, *S.line(a.shot(), 1600), hold=1.2); time.sleep(3); a.shot('no-sound-selection'); a.tap(*BAR); time.sleep(4); img = a.shot(); x, y = map(int, MENU)   # the tap that lets go of the text may bring the bars too
             if img[y - 20:y + 20, x - 20:x + 20].min() > 100: a.tap(*BAR); time.sleep(4)
             a.shot('no-sound-bars')
             a.do(a.tap, *MENU); time.sleep(1); a.do(a.tap, S.W * SETTINGS[0], S.H * SETTINGS[1])
@@ -343,3 +360,16 @@ class NoSound(unittest.TestCase):
     def test_the_library_offers_nothing_with_sound(self):
         self.walk(F.moby('no-sound-library', isColorEink=True), [], 'walkLibrary();')
         self.assertEqual(self.said, []); self.assertGreater(len(self.seen), 3, self.seen)
+
+class NoDrawing(unittest.TestCase):
+    """0.1.8 saved what Instant Draw drew, and the screen could not show it."""
+    WORDS, walk = r'\bdraw|handwrit|(?<!-)\bink\b|stylus', NoSound.walk
+    def test_the_bars_of_a_book_and_the_quick_actions(self):
+        def reach(a): a.tap(*BAR); time.sleep(4); a.shot('no-drawing-bars')
+        self.walk(F.moby('no-drawing', isColorEink=True, showInstantDrawButton=True, enableAnnotationQuickActions=True, annotationQuickAction='highlight'), [F.MOBY], "(async () => { const quick = () => all('button').find((e) => seen(e) && /Quick Action/.test(e.getAttribute('aria-label') || '')); for (let i = 0; i < 60 && !quick(); i++) await wait(200); if (!quick()) return console.log('NO Quick Action'); quick().click(); await wait(1500); look(); console.log('SAW ' + all('[role=menuitem], .menu-item, li').filter(seen).map((e) => e.textContent.trim()).join(', ')); console.log('WALKED'); })();", reach)
+        self.assertEqual(self.said, []); self.assertIn('Instant Highlight', self.seen[0]); self.note = self.seen[0]
+
+    def test_the_settings(self):
+        def reach(a): a.do(a.tap, *BAR); a.do(a.tap, *MENU); time.sleep(1); a.do(a.tap, S.W * SETTINGS[0], S.H * SETTINGS[1])
+        kept = dict(showInstantDrawButton=True); d = F.moby('no-drawing-settings', isColorEink=True, **kept); self.walk(d, [F.MOBY], 'walkSettings();', reach)
+        self.assertEqual(self.said, []); self.assertEqual(len(self.seen), 10, self.seen); self.assertIs(json.load(open(S.settings_path(d)))['globalViewSettings']['showInstantDrawButton'], True)

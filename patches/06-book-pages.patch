@@ -1,0 +1,202 @@
+diff --git a/packages/foliate-js/epubcfi.js b/packages/foliate-js/epubcfi.js
+index 50783d6..1a55ce7 100644
+--- a/packages/foliate-js/epubcfi.js
++++ b/packages/foliate-js/epubcfi.js
+@@ -160,7 +160,27 @@ export const buildRange = (from, to) => {
+     return toString({ parent, start: [localStart], end: [localEnd] })
+ }
+ 
++// The two ends of a CFI string, as `compare` reads them. Sorting a book's few
++// hundred annotations compares each of them many times over, and parsing took
++// nearly all of that time.
++const MAX_ENDS = 5000
++const ends = new Map()
++const getEnds = cfi => {
++    let found = ends.get(cfi)
++    if (!found) {
++        const parsed = parse(cfi)
++        found = [collapse(parsed), collapse(parsed, true)]
++        if (ends.size >= MAX_ENDS) ends.clear()
++        ends.set(cfi, found)
++    }
++    return found
++}
++
+ export const compare = (a, b) => {
++    if (typeof a === 'string' && typeof b === 'string') {
++        const x = getEnds(a), y = getEnds(b)
++        return compare(x[0], y[0]) || compare(x[1], y[1])
++    }
+     if (typeof a === 'string') a = parse(a)
+     if (typeof b === 'string') b = parse(b)
+     if (a.start || b.start) return compare(collapse(a), collapse(b))
+diff --git a/packages/foliate-js/overlayer.js b/packages/foliate-js/overlayer.js
+index f592899..6d657fc 100644
+--- a/packages/foliate-js/overlayer.js
++++ b/packages/foliate-js/overlayer.js
+@@ -221,8 +221,24 @@ export class Overlayer {
+     }
+ 
+     get element() {
++        this.#flush()
+         return this.#svg
+     }
++    // Marks added but not drawn yet. A chapter's marks are added one after the
++    // other, each reading where its text is. With the one before it drawn
++    // already, that read lays the page out again, once per mark. The same goes
++    // for taking out what a mark added again had drawn (each page turn adds
++    // the marks of its page).
++    #waiting = new Set()
++    #replaced = []
++    #flush() {
++        for (const element of this.#replaced.splice(0)) element.remove()
++        for (const obj of this.#waiting) {
++            obj.element = obj.draw(obj.rects, obj.options)
++            this.#svg.append(obj.element)
++        }
++        this.#waiting.clear()
++    }
+     get #zoom() {
+         // Safari does not zoom the client rects, while Chrome, Edge and Firefox does
+         if (/^((?!chrome|android).)*AppleWebKit/i.test(navigator.userAgent) && !window.chrome) {
+@@ -364,29 +380,39 @@ export class Overlayer {
+         return rects
+     }
+     add(key, range, draw, options) {
+-        if (this.#map.has(key)) this.remove(key)
+-        if (typeof range === 'function') range = range(this.#svg.getRootNode())
++        const old = this.#map.get(key)
++        if (old && !this.#waiting.delete(old)) this.#replaced.push(old.element)
++        // in the map's order too, it goes last
++        this.#map.delete(key)
++        if (typeof range === 'function') {
++            this.#flush()
++            range = range(this.#svg.getRootNode())
++        }
+         const rects = this.#getRects(range)
+-        const element = draw(rects, options)
+-        this.#svg.append(element)
+-        this.#map.set(key, { range, draw, options, element, rects })
++        if (!this.#waiting.size) queueMicrotask(() => this.#flush())
++        const obj = { range, draw, options, rects }
++        this.#waiting.add(obj)
++        this.#map.set(key, obj)
+     }
+     remove(key) {
+         if (!this.#map.has(key)) return
++        this.#flush()
+         this.#svg.removeChild(this.#map.get(key).element)
+         this.#map.delete(key)
+     }
+     // Draws all marks again, or only those that reach into `box`
+     redraw(box) {
+-        for (const obj of this.#map.values()) {
+-            const { range, draw, options, element } = obj
+-            if (box && !range.intersectsNode(box)) continue
+-            const rects = this.#getRects(range)
+-            const el = draw(rects, options)
++        this.#flush()
++        const marks = [...this.#map.values()]
++            .filter(({ range }) => !box || range.intersectsNode(box))
++        // Read them all before the first is drawn: a mark put in the page makes
++        // the next read lay the page out again.
++        for (const obj of marks) obj.rects = this.#getRects(obj.range)
++        for (const obj of marks) {
++            const el = obj.draw(obj.rects, obj.options)
+             // in its place, so that the marks stay stacked as they were
+-            element.replaceWith(el)
++            obj.element.replaceWith(el)
+             obj.element = el
+-            obj.rects = rects
+         }
+     }
+     hitTest({ x, y }) {
+diff --git a/packages/foliate-js/paginator.js b/packages/foliate-js/paginator.js
+index 0057519..a18fc60 100644
+--- a/packages/foliate-js/paginator.js
++++ b/packages/foliate-js/paginator.js
+@@ -1960,7 +1960,7 @@ class View {
+                 this.#overlayer.element.style.left = '0'
+                 this.#overlayer.element.style.top = '0'
+                 this.#overlayer.element.style[side] = `${expandedSize}px`
+-                this.#overlayer.redraw()
++                this.#redrawOverlayer()
+             }
+         } else {
+             this.#expandedKey = null
+@@ -1990,11 +1990,31 @@ class View {
+                 this.#overlayer.element.style.left = '0'
+                 this.#overlayer.element.style.top = '0'
+                 this.#overlayer.element.style[side] = `${expandedSize}px`
+-                this.#overlayer.redraw()
++                this.#redrawOverlayer()
+             }
+         }
+         this.onExpand()
+     }
++    // A new width lays every view out, some of them twice, before anything is
++    // painted. Drawing a mark reads its text's boxes, so a chapter with many
++    // draws them once, when that is over and still ahead of the paint.
++    #redrawing = false
++    #redrawOverlayer() {
++        if (this.#redrawing) return
++        this.#redrawing = true
++        const redraw = () => {
++            this.#redrawing = false
++            if (this.rendered) this.#overlayer?.redraw()
++        }
++        // The chapters beside the one on screen draw theirs after the paint.
++        queueMicrotask(() => this.#isOnScreen() ? redraw()
++            : requestAnimationFrame(() => setTimeout(redraw, 100)))
++    }
++    #isOnScreen() {
++        const a = this.#element.getBoundingClientRect()
++        const b = this.container.getBoundingClientRect()
++        return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
++    }
+     set overlayer(overlayer) {
+         this.#overlayer = overlayer
+         this.#element.append(overlayer.element)
+@@ -4071,16 +4091,19 @@ export class Paginator extends HTMLElement {
+             this.#rejectLayeredGesture(state)
+             return
+         }
+-        const doc = this.#primaryView?.document
+-        const selection = doc?.getSelection()
+-        if (selection && selection.rangeCount > 0 && !selection.isCollapsed) {
++        // The text can be selected in a section that is not the primary one:
++        // one chapter's end and the next one's start share a spread. Taken for
++        // a swipe, that drag would turn the page as the finger lifts.
++        const docs = [this.#primaryView?.document, e.currentTarget]
++        if (docs.some(doc => doc?.getSelection?.()?.isCollapsed === false)) {
+             this.#rejectLayeredGesture(state)
+             return
+         }
+         const touch = e.changedTouches[0]
+         const isStylus = touch.touchType === 'stylus'
+         if (!isStylus) e.preventDefault()
+-        if (this.#scrollLocked) {
++        // `__READEST_PEN`: a pen whose strokes only select and turn no page.
++        if (this.#scrollLocked || globalThis.__READEST_PEN) {
+             this.#rejectLayeredGesture(state)
+             return
+         }
+@@ -5710,14 +5733,16 @@ export class Paginator extends HTMLElement {
+             // Adjacent sections reuse the primary view's cached layout
+             // — they must NOT call #beforeRender, which would modify
+             // global state (direction, CSS classes, dir attribute, etc.).
+-            const cachedLayout = this.#lastLayout
++            // Read as the section renders: a resize while it loads (the reader
++            // closes a sidebar) skips it, so the layout from before the load
++            // would leave its columns at the old width.
+             const beforeRender = () => {
+                 // Keep any scrolling since the placeholder went in; only its
+                 // change in size when the content renders needs compensating.
+                 if (isPrepend)
+                     startBefore = this.#renderedStart
+                         - view.element.getBoundingClientRect()[this.sideProp]
+-                return cachedLayout
++                return this.#lastLayout
+             }
+             await view.load(src, data, afterLoad, beforeRender, async () => {
+                 // touchend queues the snap in rAF. Require two idle frames so

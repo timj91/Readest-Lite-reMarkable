@@ -41,15 +41,40 @@ If the tablet accepts an SSH key, the script uses it. Otherwise it asks for the 
 | Command | Use |
 | --- | --- |
 | `sh install.sh --check` | Only runs the checks |
+| `sh install.sh --remove-menu` | Takes Readest out of the tablet's menu, and keeps the app |
+| `sh install.sh --remove` | Removes the menu line and the app, and asks whether to delete the books |
 | `sh install.sh NAME` | Uses a name from `~/.ssh/config` |
 | `sh install.sh -i ~/.ssh/KEY` | Uses this SSH key |
 | `sh install.sh root@ADDRESS` | Uses another address than the USB one |
 
 Then open AppLoad on the tablet, tap **Reload**, and tap **Readest Lite**.
 
+## Readest in the tablet's menu
+
+After installing the app, the script offers to put a line named **Readest** in the tablet's own menu, under AppLoad. A tap on it opens the app.
+
+| Needed | |
+| --- | --- |
+| Tablet | Paper Pro or Paper Pro Move |
+| OS | 3.29 |
+| AppLoad | 0.6.0, running, installed with its own menu line |
+
+Where one of these is missing, the script says which, and leaves the menu as it is. The app works without the line.
+
+- **It restarts the tablet's screens once.** Close any open notebook first. The restart takes about half a minute, and the tablet may ask for its passcode.
+- **The restart is watched for 40 seconds.** If the screens stop, or report a fault, the line is taken out and the screens restart without it. This happens on the tablet itself, so it works with the cable unplugged too. The script then asks whether the menu looks right, and takes the line out if not.
+- **It is for one OS version.** The line is marked with the version on the tablet. After an OS update it stays away. Run the script again to renew it.
+- **It uses AppLoad's own way in.** XOVI and qt-resource-rebuilder, which come with AppLoad, add the line when the menu loads. No system file is changed.
+
+If the screen stays blank or stuck:
+
+1. Hold the power button until the tablet turns off, then turn it on again. It starts without XOVI, with its normal menu, unless XOVI was set to start by itself.
+2. Run `sh install.sh --remove-menu`.
+3. Start XOVI again in the usual way.
+
 ## Install by hand
 
-For Windows, or without the script.
+For Windows, or without the script. The line in the tablet's menu needs the script.
 
 **1. Check the tablet.** AppLoad should be listed, and 500 MB should be free.
 
@@ -91,13 +116,23 @@ Close Readest Lite from AppLoad's bar, wait a minute, and install the new versio
 
 ## Remove
 
-This deletes the app and everything it stored on the tablet. Synced data stays in the Readest account.
+```sh
+sh install.sh --remove
+```
+
+The script takes out the menu line and the app, and asks separately whether to delete the books, settings, and highlights on the tablet. Synced data stays in the Readest account. If the line was in the menu, the tablet's screens restart once.
+
+Without the script, this deletes the app and everything it stored on the tablet:
 
 ```sh
 ssh root@10.11.99.1 'rm -r /home/root/xovi/exthome/appload/readest-lite /home/root/readest-lite'
 ```
 
-Then tap **Reload** in AppLoad.
+Then tap **Reload** in AppLoad. If the menu line was installed, delete it too, and restart the tablet's screens:
+
+```sh
+ssh root@10.11.99.1 'rm /home/root/xovi/exthome/qt-resource-rebuilder/readest-menu.*; systemctl restart xochitl'
+```
 
 ## Files on the tablet
 
@@ -105,12 +140,15 @@ Then tap **Reload** in AppLoad.
 | --- | --- |
 | `/home/root/xovi/exthome/appload/readest-lite` | The app, about 110 MB |
 | `/home/root/readest-lite` | Library, settings, and log |
+| `/home/root/xovi/exthome/qt-resource-rebuilder` | With the menu line: `readest-menu.qmd` and `readest-menu.rcc`, 2 KB |
 
 Nothing else is changed.
 
 ## Troubleshooting
 
 **The app isn't in AppLoad's list.** Tap Reload again. Check that `external.manifest.json` is directly inside the `readest-lite` folder.
+
+**Readest is gone from the tablet's menu.** The line is for one OS version. Run `sh install.sh` again. After a restart of the tablet, start XOVI first: AppLoad's line comes back with it.
 
 **The app closes at once, or stays white.** Read the log:
 
@@ -139,6 +177,6 @@ ssh -t root@10.11.99.1 sh /home/root/xovi/exthome/appload/readest-lite/wifi-chec
 
 **Text is too small or too large.** Change it in Settings, Font. To scale the whole interface, change `SCALE` near the top of `run.sh`.
 
-**The tablet's own interface stops.** Restart the tablet. Readest Lite runs only when opened, and never at startup.
+**The tablet's own interface stops.** Restart the tablet. Readest Lite runs only when opened, and never at startup. If it happens with the menu line installed, see [the menu line](#readest-in-the-tablets-menu).
 
 For anything else, [open an issue](https://github.com/timj91/Readest-Lite-reMarkable/issues) with the tablet model, the OS version, and the log.

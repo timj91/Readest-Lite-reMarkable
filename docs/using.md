@@ -28,8 +28,9 @@ The menu with the three dots has the display modes:
 | Action | Gesture |
 | --- | --- |
 | Turn the page | Tap or swipe |
-| Show the menus | Tap the top edge |
-| Highlight | Hold and drag with a finger or the pen, then tap a color |
+| Show the menus | Tap the middle of the page |
+| Hide or show the reading progress | Tap it at the bottom edge |
+| Highlight | Drag with the pen, or hold and drag with a finger, then tap a color |
 | Carry a highlight on to the next page | Drag its handle into the bottom right corner, wait for the page to turn, and keep dragging. The top left corner goes back a page |
 | Return to the library | Move: tap the X. Paper Pro: tap the library button at the top left |
 | Clear ghosting | Touch the screen with five fingers |

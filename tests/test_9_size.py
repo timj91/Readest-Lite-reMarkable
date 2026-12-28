@@ -55,4 +55,4 @@ class Size(unittest.TestCase):
         with Cloud(self.n) as c:
             a = self.reading('sync', env=c.env()); one = a.shot(); y = S.lines(one)[4]; img = a.do(a.drag, self.w * .3, y, self.w * .6, y, hold=1.2); a.shot(f'{self.n}-selection')
             at = S.find(img, SWATCH['green']); self.assertTrue(at, 'no colour swatches'); img = a.do(a.tap, *at); self.assertGreater(hue(img, 'green'), 3000)
-            c.wait(lambda c: c.rows('book_notes')); time.sleep(2); self.assertLess(a.term(), 3); self.assertEqual(len(notes(self.d)), 1)
+            c.wait(lambda c: c.rows('book_notes')); time.sleep(2); self.assertLess(a.term(), 2 + a.WIPE); self.assertEqual(len(notes(self.d)), 1)

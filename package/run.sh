@@ -21,7 +21,7 @@ mkdir -p "$DATA/tmp" "$DATA/Import" "$CONFIG"
 export HOME="$DATA" TMPDIR="$DATA/tmp"
 export BLITZ_TAURI_WINDOW=qtfb BLITZ_TAURI_SIZE="${READEST_LITE_SIZE:-$SIZE}" BLITZ_TAURI_SCALE="${READEST_LITE_SCALE:-$SCALE}"
 export BLITZ_FONTS="$EXT/fonts" READEST_LITE_DOCUMENTS="$DATA/Import"
-export READEST_LITE_EINK=1 READEST_LITE_DEVICE=reMarkable READEST_LITE_NO_AUDIO=1
+export READEST_LITE_EINK=1 READEST_LITE_DEVICE=reMarkable READEST_LITE_NO_AUDIO=1 READEST_LITE_NO_DRAWING=1 READEST_LITE_PEN_SELECTS=1 READEST_LITE_NO_EDGE_BARS=1
 
 # Wi-Fi: the app wakes it to sync, through the tablet's own network service, and puts it back.
 # READEST_LITE_NMCLI= (empty) leaves Wi-Fi alone. flight-sign says what tells flight mode from Wi-Fi

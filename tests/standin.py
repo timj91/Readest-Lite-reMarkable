@@ -149,7 +149,7 @@ class AppLoad:
             if l.startswith('VmRSS'): return int(l.split()[1]) / 1024
 
     # --- closing
-    WIPE = 1.6   # the window is wiped before it goes (qtfb.rs: WHITE and REFRESH)
+    WIPE = 2.3   # the window is wiped before it goes, and AppLoad gets time to take it down (qtfb.rs: WHITE, REFRESH, GONE)
     def term(self, timeout=5, hang_up=False):
         """AppLoad's own close button: SIGTERM to the process it started; it may close the window's socket too."""
         t = time.time(); os.kill(self.app.pid, signal.SIGTERM)

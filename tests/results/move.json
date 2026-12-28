@@ -1,519 +1,617 @@
 {
  "counts": {
-  "pass": 152,
+  "pass": 194,
   "FAIL": 0,
   "skip": 0
  },
- "seconds": 2558,
+ "seconds": 2528,
  "tests": [
   [
    "test_0_import.FirstStart.test_1_first_start_shows_an_empty_library_and_sets_colour",
    "pass",
-   6.0,
+   7.1,
    "",
    ""
   ],
   [
    "test_0_import.FirstStart.test_2_a_book_imports_and_opens",
    "pass",
-   16.1,
+   20.0,
    "",
    ""
   ],
   [
    "test_0_import.FirstStart.test_3_seeded_libraries",
    "pass",
-   2.8,
+   3.5,
    "",
    ""
   ],
   [
    "test_1_screen.PastTheEdge.test_a_change_past_an_edge_of_the_screen",
    "pass",
-   18.0,
+   19.1,
    "",
    ""
   ],
   [
    "test_1_screen.Screen.test_a_page_turn_costs_few_refreshes",
    "pass",
-   19.8,
+   21.2,
    "",
    "near-full refreshes per turn: [1, 1, 1, 1, 1]"
   ],
   [
    "test_1_screen.Screen.test_a_rotated_tablet_still_gets_a_picture",
    "pass",
-   4.7,
+   5.9,
    "",
    ""
   ],
   [
    "test_1_screen.Screen.test_an_open_page_at_rest_refreshes_nothing",
    "pass",
-   29.3,
+   30.4,
    "",
    ""
   ],
   [
    "test_1_screen.Screen.test_every_pixel_is_opaque",
    "pass",
-   7.4,
+   8.6,
    "",
    ""
   ],
   [
    "test_1_screen.Screen.test_refresh_mode_is_asked_for_and_a_wrong_name_is_not",
    "pass",
-   9.5,
+   10.1,
    "",
    ""
   ],
   [
    "test_1_screen.Screen.test_same_picture_as_the_x11_window",
    "pass",
-   26.8,
+   28.7,
    "",
    ""
   ],
   [
    "test_2_input.Faults.test_a_finger_that_leaves_the_window_does_not_tap_the_corner",
    "pass",
-   15.3,
+   15.9,
    "",
    ""
   ],
   [
    "test_2_input.Faults.test_a_finger_that_never_lifts_does_not_lock_the_screen",
    "pass",
-   28.3,
+   29.6,
    "",
    "page turned on tap 3"
   ],
   [
    "test_2_input.Faults.test_a_flood_of_moves_leaves_it_answering",
    "pass",
-   21.6,
+   22.7,
    "",
    "answered 0.4 s after the flood (emulated)"
   ],
   [
    "test_2_input.Faults.test_a_resting_finger_sent_as_pressed_again_turns_one_page",
    "pass",
-   15.2,
+   16.3,
    "",
    ""
   ],
   [
-   "test_2_input.Faults.test_a_touch_brings_the_page_back",
+   "test_2_input.Faults.test_five_fingers_are_no_tap",
    "pass",
-   20.2,
+   24.9,
    "",
    ""
   ],
   [
    "test_2_input.Faults.test_pulling_down_apploads_bar_leaves_the_page",
    "pass",
-   27.6,
+   33.9,
    "",
-   "the page is back after 4.1 s"
+   ""
   ],
   [
    "test_2_input.Faults.test_the_toolbar_at_the_top_edge_still_takes_taps",
    "pass",
-   18.4,
+   22.1,
    "",
    ""
   ],
   [
    "test_2_input.Faults.test_unknown_messages_are_left_alone",
    "pass",
-   17.3,
+   19.0,
    "",
    ""
   ],
   [
    "test_2_input.Justified.test_a_selection_reaches_the_end_of_every_line",
    "pass",
-   14.0,
+   14.6,
    "",
-   "white at the ends: [-9, -11, -11, -10]"
+   "white at the ends: [-11, -10, -7, -11]"
   ],
   [
    "test_2_input.Pages.test_page_buttons",
    "pass",
-   21.8,
+   22.8,
    "",
    ""
   ],
   [
    "test_2_input.Pages.test_quick_turns_all_count",
    "pass",
-   30.8,
+   32.5,
    "",
    ""
   ],
   [
    "test_2_input.Pages.test_swipe_both_ways",
    "pass",
-   13.2,
+   14.5,
    "",
    ""
   ],
   [
    "test_2_input.Pages.test_tap_forward_and_back",
    "pass",
-   17.6,
+   18.8,
    "",
    ""
   ],
   [
    "test_2_input.Selecting.test_a_palm_under_the_pen_changes_nothing",
    "pass",
-   18.7,
+   19.2,
    "",
    ""
   ],
   [
    "test_2_input.Selecting.test_finger_hold_and_drag_selects",
    "pass",
-   12.2,
+   12.9,
    "",
    ""
   ],
   [
    "test_2_input.Selecting.test_pen_hold_and_drag_selects",
    "pass",
-   12.2,
+   12.9,
    "",
    ""
   ],
   [
    "test_3_reader.BookLayout.test_an_indent_of_the_whole_book_goes_with_the_override",
    "pass",
-   14.1,
+   15.6,
    "",
    "43 px left, 41 px right"
   ],
   [
    "test_3_reader.BookLayout.test_quotes_and_lists_in_a_book_keep_theirs",
    "pass",
-   6.9,
+   7.4,
    "",
    ""
   ],
   [
    "test_3_reader.Contents.test_contents_rows_stand_close_and_page_whole",
    "pass",
-   33.7,
+   37.0,
    "",
    "a row is 33 px high, 14 of them on a page"
   ],
   [
+   "test_3_reader.Edges.test_the_edges_leave_the_toolbar_closed_and_the_middle_opens_it",
+   "pass",
+   206.5,
+   "",
+   ""
+  ],
+  [
+   "test_3_reader.Edges.test_the_middle_of_a_picture_that_fills_the_page_opens_it_too",
+   "pass",
+   16.5,
+   "",
+   ""
+  ],
+  [
    "test_3_reader.Highlights.test_a_green_picked_elsewhere_shows_in_the_same_one",
    "pass",
-   32.6,
+   35.2,
    "",
    ""
   ],
   [
    "test_3_reader.Highlights.test_all_five_colours_show_and_survive_a_close_from_appload",
    "pass",
-   55.2,
+   64.1,
    "",
    ""
   ],
   [
    "test_3_reader.Highlights.test_the_list_has_the_size_of_the_book_and_close_lines",
    "pass",
-   46.9,
+   48.7,
    "",
    ""
   ],
   [
    "test_3_reader.Highlights.test_the_list_shows_each_colour",
    "pass",
-   35.9,
+   37.4,
    "",
    ""
   ],
   [
    "test_3_reader.Highlights.test_without_colour_mode_highlights_are_black_and_white",
    "pass",
-   12.1,
+   12.8,
    "",
    ""
   ],
   [
    "test_3_reader.PageBreaks.test_a_highlight_at_a_chapters_end_stops_there",
    "pass",
-   41.5,
+   44.3,
    "",
-   "23 letters became 904, page 30 to [31]"
+   "18 letters became 391, page 30 to [31]"
   ],
   [
    "test_3_reader.PageBreaks.test_a_highlight_goes_back_to_the_page_before",
    "pass",
-   39.9,
+   42.9,
    "",
-   "28 letters became 1069, page 23 to [22]"
+   "23 letters became 976, page 23 to [22]"
   ],
   [
    "test_3_reader.PageBreaks.test_a_highlight_goes_on_to_the_next_page",
    "pass",
-   37.7,
+   41.0,
    "",
-   "36 letters became 545, page 22 to [23]"
+   "30 letters became 552, page 22 to [23]"
   ],
   [
    "test_3_reader.PageBreaks.test_a_highlight_let_go_in_the_corner_ends_on_that_page",
    "pass",
-   39.0,
+   43.6,
    "",
-   "26 letters became 1331, page 22 to [23]"
+   "15 letters became 1220, page 22 to [23]"
   ],
   [
    "test_3_reader.PageBreaks.test_a_new_selection_let_go_in_the_corner_ends_on_that_page",
    "pass",
-   21.0,
+   23.1,
    "",
-   "1528 letters, page 23"
+   "1491 letters, page 23"
+  ],
+  [
+   "test_3_reader.Pen.test_a_link",
+   "pass",
+   33.3,
+   "",
+   ""
+  ],
+  [
+   "test_3_reader.Pen.test_a_selection_goes_on_to_the_next_page",
+   "pass",
+   18.9,
+   "",
+   ""
+  ],
+  [
+   "test_3_reader.Pen.test_a_stroke_never_turns_the_page_and_a_tap_does",
+   "pass",
+   58.7,
+   "",
+   ""
+  ],
+  [
+   "test_3_reader.Pen.test_a_stroke_on_blank_page_does_nothing",
+   "pass",
+   23.4,
+   "",
+   ""
+  ],
+  [
+   "test_3_reader.Pen.test_a_stroke_selects_at_once",
+   "pass",
+   75.5,
+   "",
+   ""
+  ],
+  [
+   "test_3_reader.Pen.test_its_taps_still_open_things",
+   "pass",
+   37.5,
+   "",
+   ""
+  ],
+  [
+   "test_3_reader.Pen.test_the_hand_on_the_page_leaves_the_menu_open",
+   "pass",
+   50.2,
+   "",
+   ""
   ],
   [
    "test_3_reader.Reading.test_contents_panel_jumps_to_a_chapter",
    "pass",
-   22.0,
+   23.7,
    "",
    ""
   ],
   [
    "test_3_reader.Reading.test_the_place_is_kept",
    "pass",
-   29.1,
+   30.7,
    "",
    ""
   ],
   [
    "test_3_reader.Reading.test_two_columns_with_wider_margins",
    "pass",
-   22.3,
+   23.4,
    "",
    ""
   ],
   [
+   "test_3_reader.Settles.test_a_book_that_never_settles_is_drawn_all_the_same",
+   "pass",
+   91.4,
+   "",
+   "unsettled with no number of paragraphs"
+  ],
+  [
+   "test_3_reader.Settles.test_a_book_with_a_font_for_each_orientation",
+   "pass",
+   23.8,
+   "",
+   ""
+  ],
+  [
+   "test_3_reader.Sidebar.test_a_chapter_that_loads_as_it_closes_fits_the_page",
+   "pass",
+   0.0,
+   "",
+   "on the Move the sidebar lies over the page, which keeps its width"
+  ],
+  [
    "test_3_reader.Soak.test_150_page_turns",
    "pass",
-   158.8,
+   183.3,
    "",
-   "memory 283 to 283 MB between turns 50 and 150, turn 0.22 s in the middle, 0.36 s at worst (emulated)"
+   "memory 278 to 280 MB between turns 50 and 150, turn 0.33 s in the middle, 0.66 s at worst (emulated)"
+  ],
+  [
+   "test_3_reader.Spread.test_selecting_where_a_new_chapter_starts_beside_the_last_one_keeps_the_page",
+   "pass",
+   64.4,
+   "",
+   ""
   ],
   [
    "test_4_lifecycle.Closing.test_killed_in_the_middle_of_things",
    "pass",
-   68.0,
+   80.6,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Closing.test_nothing_stays_on_the_screen",
    "pass",
-   8.9,
+   12.7,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Closing.test_nothing_stays_on_the_screen_after_a_crash",
    "pass",
-   8.6,
+   11.4,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Closing.test_the_tablets_interface_goes_away",
    "pass",
-   9.3,
+   11.5,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Closing.test_the_x_button",
    "pass",
-   7.3,
+   9.3,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Starting.test_a_window_number_that_is_not_one",
    "pass",
-   0.4,
+   0.5,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Starting.test_appload_gives_too_little_memory",
    "pass",
-   0.4,
+   0.3,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Starting.test_appload_is_gone",
    "pass",
-   0.3,
+   0.7,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Starting.test_appload_refuses",
    "pass",
-   0.3,
+   0.7,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Starting.test_not_started_by_appload",
    "pass",
-   0.3,
+   0.6,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Starting.test_ten_starts_leave_nothing_behind",
    "pass",
-   40.3,
+   51.4,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Trouble.test_a_full_disk",
    "pass",
-   50.5,
+   55.8,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Trouble.test_damaged_settings_and_library_files",
    "pass",
-   32.8,
+   39.2,
    "",
    ""
   ],
   [
    "test_4_lifecycle.Trouble.test_the_tablet_sleeps_and_wakes",
    "pass",
-   22.3,
+   23.5,
    "",
    ""
   ],
   [
    "test_5_library.Big.test_461_books_open_scroll_and_read",
    "pass",
-   27.4,
+   27.9,
    "",
-   "books on screen after 5 s, 282 MB in the library, 315 MB with a book open (emulated)"
+   "books on screen after 3 s, 267 MB in the library, 333 MB with a book open (emulated)"
   ],
   [
    "test_5_library.Files.test_a_long_book",
    "pass",
-   18.8,
+   36.7,
    "",
-   "on screen after 3 s, closed in 8 s (emulated)"
+   "on screen after 25 s, closed in 3 s (emulated)"
   ],
   [
    "test_5_library.Files.test_a_name_with_accents_spaces_and_cjk",
    "pass",
-   13.4,
+   15.5,
    "",
    ""
   ],
   [
    "test_5_library.Files.test_broken_books_are_turned_away",
    "pass",
-   45.5,
+   52.7,
    "",
    ""
   ],
   [
    "test_5_library.Flick.test_a_flick_in_a_slow_library_goes_one_way",
    "pass",
-   22.4,
+   24.8,
    "",
    ""
   ],
   [
    "test_5_library.Paging.test_a_group_has_pages_of_its_own",
    "pass",
-   54.7,
+   56.3,
    "",
    ""
   ],
   [
    "test_5_library.Paging.test_a_list_and_other_columns",
    "pass",
-   41.4,
+   46.1,
    "",
    ""
   ],
   [
    "test_5_library.Paging.test_compact",
    "pass",
-   20.9,
+   21.4,
    "",
    "4 by 4, 9.7 px between, 12.9 px at the side"
   ],
   [
    "test_5_library.Paging.test_compact_is_a_display_mode",
    "pass",
-   68.4,
+   69.9,
    "",
    "4 by 4, 9.7 px between, 12.9 px at the side"
   ],
   [
    "test_5_library.Paging.test_compact_with_columns_of_your_own",
    "pass",
-   16.4,
+   16.5,
    "",
    ""
   ],
   [
    "test_5_library.Paging.test_covers_stand_close_together",
    "pass",
-   15.1,
+   17.3,
    "",
    "4 by 3, 8.0 px between, 12.0 px at the side"
   ],
   [
    "test_5_library.Paging.test_pages_of_whole_rows_by_swipe_and_by_button",
    "pass",
-   29.9,
+   25.4,
    "",
    "12 books on a page, 39 pages, 1 refreshes for a page"
   ],
   [
    "test_5_library.Paging.test_the_last_page_and_back_to_it_from_a_book",
    "pass",
-   79.7,
+   79.2,
    "",
    ""
   ],
   [
    "test_5_library.Paging.test_the_name_of_a_group_stands_under_its_box",
    "pass",
-   28.4,
+   31.0,
+   "",
+   ""
+  ],
+  [
+   "test_5_library.Paging.test_the_pen_turns_pages_and_opens_a_book",
+   "pass",
+   25.7,
    "",
    ""
   ],
   [
    "test_6_package.Package.test_a_second_start_keeps_the_settings",
    "pass",
-   0.0,
+   0.1,
    "",
    ""
   ],
   [
    "test_6_package.Package.test_messages_match_apploads_header",
    "pass",
-   0.0,
+   1.2,
    "",
    ""
   ],
@@ -541,147 +639,196 @@
   [
    "test_6_package.Package.test_the_start_script_knows_every_model",
    "pass",
-   0.1,
+   0.2,
    "",
    ""
   ],
   [
    "test_7_sync.Library.test_a_book_from_the_mac_downloads_and_opens",
    "pass",
-   26.7,
+   28.5,
    "",
    ""
   ],
   [
    "test_7_sync.Library.test_closing_during_the_first_listing_loses_no_books",
    "pass",
-   106.2,
+   93.3,
    "",
    "closed at 50 books, all 461 there after the next start"
   ],
   [
    "test_7_sync.Library.test_signing_in_an_empty_tablet_leaves_a_461_book_library_whole",
    "pass",
-   106.9,
+   103.9,
    "",
-   "all listed after 93 s (emulated, no covers on the server)"
+   "all listed after 88 s (emulated, no covers on the server)"
   ],
   [
    "test_7_sync.Sync.test_a_deleted_highlight_goes_everywhere",
    "pass",
-   62.1,
+   71.0,
+   "",
+   ""
+  ],
+  [
+   "test_7_sync.Sync.test_a_drawing_from_another_device_stays_as_it_is",
+   "pass",
+   76.1,
    "",
    ""
   ],
   [
    "test_7_sync.Sync.test_a_failing_or_silent_server_never_stops_the_reading",
    "pass",
-   77.9,
+   89.0,
    "",
    ""
   ],
   [
    "test_7_sync.Sync.test_both_change_things_offline",
    "pass",
-   160.6,
+   177.7,
    "",
    ""
   ],
   [
    "test_7_sync.Sync.test_highlights_go_both_ways",
    "pass",
-   72.8,
+   75.6,
    "",
    ""
   ],
   [
    "test_7_sync.Sync.test_offline_and_back",
    "pass",
-   41.2,
+   43.6,
    "",
    "pushed in the same session once back online"
   ],
   [
    "test_7_sync.Sync.test_the_place_goes_both_ways",
    "pass",
-   85.1,
+   92.2,
    "",
    ""
   ],
   [
    "test_7_sync.Sync.test_the_same_highlight_recoloured_on_both",
    "pass",
-   83.4,
+   90.6,
    "",
    ""
   ],
   [
    "test_8_by_hand.ByHand.test_a_wrong_password_says_so",
    "pass",
-   38.7,
+   40.0,
    "",
    ""
   ],
   [
    "test_8_by_hand.ByHand.test_import_from_the_import_folder",
    "pass",
-   22.9,
+   25.0,
    "",
    ""
   ],
   [
    "test_8_by_hand.ByHand.test_sign_in_by_typing_and_get_the_library",
    "pass",
-   58.8,
+   63.6,
+   "",
+   ""
+  ],
+  [
+   "test_9_closing.Closing.test_a_finger_that_never_lifts",
+   "pass",
+   16.0,
    "",
    ""
   ],
   [
    "test_9_closing.Closing.test_a_save_that_fails_still_asks",
    "pass",
-   23.1,
+   27.0,
    "",
    ""
   ],
   [
    "test_9_closing.Closing.test_a_scrolled_shelf",
    "pass",
-   33.1,
+   39.2,
    "",
    "2 refreshes"
   ],
   [
    "test_9_closing.Closing.test_a_tap_before_the_library_is_ready",
    "pass",
-   28.5,
+   35.1,
    "",
    ""
   ],
   [
    "test_9_closing.Closing.test_a_tap_where_another_book_is_by_then",
    "pass",
-   26.5,
+   33.9,
    "",
    ""
   ],
   [
+   "test_9_closing.Closing.test_the_app_outlives_its_window",
+   "pass",
+   55.5,
+   "",
+   "nothing: gone 0.3 s after the finger, the app 0.8 s later; settings: gone 0.3 s after the finger, the app 0.8 s later; view: gone 0.3 s after the finger, the app 0.7 s later"
+  ],
+  [
    "test_9_closing.Closing.test_the_library_shows_at_once",
    "pass",
-   40.0,
+   51.5,
    "",
-   "the library after 0.2 s, final after 1.2 s, 2 refreshes (emulated)"
+   "the library after 0.5 s, final after 2.8 s, 2 refreshes (emulated)"
+  ],
+  [
+   "test_9_closing.Opening.test_a_book_opens_in_two_refreshes",
+   "pass",
+   20.4,
+   "",
+   "the page after 2.2 s (emulated)"
+  ],
+  [
+   "test_9_closing.Opening.test_a_book_that_cannot_open_says_so",
+   "pass",
+   18.9,
+   "",
+   ""
+  ],
+  [
+   "test_9_closing.Opening.test_a_book_that_never_says_it_is_ready_shows_all_the_same",
+   "pass",
+   32.6,
+   "",
+   ""
+  ],
+  [
+   "test_9_closing.Opening.test_so_it_does_with_the_sidebar_open",
+   "pass",
+   16.9,
+   "",
+   "the page after 2.4 s (emulated)"
   ],
   [
    "test_9_install.Install.test_it_installs_and_updates",
    "pass",
-   0.5,
+   0.8,
    "",
    ""
   ],
   [
    "test_9_install.Install.test_it_stops_when_the_tablet_is_not_ready",
    "pass",
-   0.7,
+   0.9,
    "",
    ""
   ],
@@ -693,205 +840,324 @@
    ""
   ],
   [
+   "test_9_install.Menu.test_a_line_that_goes_wrong_comes_out_again",
+   "pass",
+   42.6,
+   "",
+   ""
+  ],
+  [
+   "test_9_install.Menu.test_all_of_it_can_be_removed",
+   "pass",
+   10.7,
+   "",
+   ""
+  ],
+  [
+   "test_9_install.Menu.test_the_line_stays_out_where_it_does_not_fit",
+   "pass",
+   0.5,
+   "",
+   ""
+  ],
+  [
+   "test_9_install.Menu.test_the_menu_line_goes_in_and_out",
+   "pass",
+   20.9,
+   "",
+   ""
+  ],
+  [
    "test_9_pages.PageNumbers.test_every_turn_changes_it",
    "pass",
-   54.8,
+   57.0,
    "",
    ""
   ],
   [
    "test_9_pages.PageNumbers.test_every_turn_changes_it_in_two_columns",
    "pass",
-   55.9,
+   59.1,
    "",
    ""
   ],
   [
+   "test_9_settings.About.test_the_about_window_names_the_build",
+   "pass",
+   6.9,
+   "",
+   "Readest Lite for reMarkable 0.1.9"
+  ],
+  [
    "test_9_settings.BookFonts.test_a_book_is_drawn_in_each_font_with_its_bold_and_italic",
    "pass",
-   38.9,
+   46.5,
    "",
    ""
   ],
   [
    "test_9_settings.BookFonts.test_a_font_that_is_not_there_gives_way_to_one_of_its_kind",
    "pass",
-   15.6,
+   18.6,
    "",
    ""
   ],
   [
    "test_9_settings.Colors.test_a_color_is_picked_and_the_picker_closes",
    "pass",
-   26.0,
+   29.0,
    "",
    ""
   ],
   [
    "test_9_settings.ErrorPage.test_a_fault_starts_the_app_again_at_the_book",
    "pass",
-   29.4,
+   32.0,
    "",
    ""
   ],
   [
    "test_9_settings.ErrorPage.test_try_again_leads_back_to_the_book",
    "pass",
-   31.5,
+   34.9,
    "",
    ""
   ],
   [
    "test_9_settings.ErrorPage.test_your_library_leads_to_the_library",
    "pass",
-   36.7,
+   39.7,
    "",
    ""
   ],
   [
    "test_9_settings.FontLists.test_a_font_list_opens_at_its_button_inside_the_box",
    "pass",
-   56.7,
+   59.6,
+   "",
+   ""
+  ],
+  [
+   "test_9_settings.NoDrawing.test_the_bars_of_a_book_and_the_quick_actions",
+   "pass",
+   14.1,
+   "",
+   "Instant Copy, Instant Highlight, Instant Search, Instant Dictionary, Instant Translate, Instant Share"
+  ],
+  [
+   "test_9_settings.NoDrawing.test_the_settings",
+   "pass",
+   37.9,
    "",
    ""
   ],
   [
    "test_9_settings.NoSound.test_a_book_and_its_settings_offer_nothing_with_sound",
    "pass",
-   50.1,
+   50.8,
    "",
    ""
   ],
   [
    "test_9_settings.NoSound.test_the_library_offers_nothing_with_sound",
    "pass",
-   15.1,
+   15.4,
    "",
    ""
   ],
   [
    "test_9_settings.Settings.test_a_box_has_as_much_space_above_and_below_as_at_its_sides",
    "pass",
-   29.3,
+   30.2,
    "",
    "15 to 19 px above and below, 16 at the sides"
   ],
   [
    "test_9_settings.Settings.test_every_drop_down_opens_and_takes_a_choice",
    "pass",
-   69.3,
+   74.4,
    "",
    "12: Layout - Settings > Reading Progress Style, Layout - Settings > Text Color, Layout - Settings > Background Color, Theme - Settings > Weight, Behavior - Settings > Open Images, Behavior - Settings > Quick Action, Language - Settings > Language, Language - Settings > Translation Service, Language - Settings > Translate To, Language - Settings > Font, Language - Settings > Font Style, Language - Settings > Font Size"
   ],
   [
    "test_9_settings.Settings.test_rows_stand_close_and_each_switch_takes_its_own_taps",
    "pass",
-   36.7,
+   38.4,
    "",
-   "119 rows, 36 to 240 px, half of them 41 or less"
+   "118 rows, 36 to 240 px, half of them 41 or less"
   ],
   [
    "test_9_settings.Settings.test_the_scrollbar_stays_and_follows",
    "pass",
-   35.0,
+   36.9,
    "",
    ""
   ],
   [
    "test_9_settings.Toggle.test_a_second_tap_of_the_finger_closes_the_list",
    "pass",
-   67.4,
+   70.7,
    "",
    "30 taps"
   ],
   [
    "test_9_settings.Toggle.test_a_second_tap_of_the_pen_closes_the_list",
    "pass",
-   67.5,
+   70.9,
    "",
    "30 taps"
   ],
   [
+   "test_9_sidebar.Kept.test_a_book_with_hundreds_of_annotations",
+   "pass",
+   36.1,
+   "",
+   "381 annotations; 31 have a page number after half a minute"
+  ],
+  [
+   "test_9_sidebar.Kept.test_a_new_highlight_is_in_the_list",
+   "pass",
+   0.0,
+   "",
+   "the Move builds it anew each time"
+  ],
+  [
+   "test_9_sidebar.Kept.test_highlights_made_while_the_pages_are_looked_up_stay",
+   "pass",
+   75.8,
+   "",
+   "15 of 121 annotations had their page number when the third highlight was made"
+  ],
+  [
+   "test_9_sidebar.Kept.test_it_follows_the_page_and_the_text_size",
+   "pass",
+   0.0,
+   "",
+   "the Move builds it anew each time"
+  ],
+  [
+   "test_9_sidebar.Kept.test_taps_and_turns_do_not_meet_it",
+   "pass",
+   0.0,
+   "",
+   "the Move builds it anew each time"
+  ],
+  [
+   "test_9_sidebar.Kept.test_the_page_moves_over_at_once",
+   "pass",
+   0.0,
+   "",
+   "the Move shows it over the whole screen"
+  ],
+  [
+   "test_9_sidebar.Kept.test_the_pin_decides_whether_the_page_moves_over",
+   "pass",
+   0.0,
+   "",
+   "the Move shows it over the whole screen"
+  ],
+  [
    "test_9_sideload.Sideload.test_461_books_and_highlights_arrive_and_signing_in_downloads_nothing",
    "pass",
-   88.9,
+   94.4,
    "",
    ""
   ],
   [
    "test_9_sideload.Sideload.test_it_stops_before_it_can_do_harm",
    "pass",
-   0.8,
+   1.5,
    "",
    ""
   ],
   [
    "test_9_size.Size.test_a_highlight_is_kept_and_synced",
    "pass",
-   19.9,
+   22.1,
    "",
    ""
   ],
   [
    "test_9_size.Size.test_taps_and_swipes_turn_one_page",
    "pass",
-   18.8,
+   19.8,
    "",
    ""
   ],
   [
    "test_9_size.Size.test_the_finger_selects_what_it_touches",
    "pass",
-   21.6,
+   22.6,
    "",
    ""
   ],
   [
    "test_9_size.Size.test_the_page_fills_the_screen",
    "pass",
-   11.4,
+   12.0,
    "",
    ""
   ],
   [
    "test_9_size.Size.test_the_pen_selects_what_it_touches",
    "pass",
-   21.6,
+   23.3,
    "",
    ""
   ],
   [
    "test_9_size.Size.test_two_columns",
    "pass",
-   12.7,
+   13.5,
    "",
    ""
   ],
   [
    "test_9_wifi.Asleep.test_a_network_that_takes_14_seconds",
    "pass",
-   39.6,
+   41.9,
    "",
    "pages turn meanwhile (0.3 s, emulated)"
   ],
   [
    "test_9_wifi.Asleep.test_a_sleeping_connection_is_woken_and_left_on",
    "pass",
-   23.5,
+   25.7,
    "",
    ""
   ],
   [
    "test_9_wifi.Asleep.test_the_tablet_sleeps_in_the_middle_of_a_sync",
    "pass",
-   43.6,
+   45.6,
    "",
    ""
   ],
   [
    "test_9_wifi.Asleep.test_the_tablet_sleeps_while_the_app_is_open",
    "pass",
-   50.0,
+   51.6,
+   "",
+   ""
+  ],
+  [
+   "test_9_wifi.ByMenu.test_a_tap_turns_wifi_on_syncs_and_says_so",
+   "pass",
+   111.7,
+   "",
+   ""
+  ],
+  [
+   "test_9_wifi.ByMenu.test_a_tap_with_no_network_says_it_failed",
+   "pass",
+   140.0,
+   "",
+   ""
+  ],
+  [
+   "test_9_wifi.ByMenu.test_a_tap_with_wifi_on_says_so_too",
+   "pass",
+   107.1,
    "",
    ""
   ],
@@ -926,147 +1192,175 @@
   [
    "test_9_wifi.Dropping.test_a_connection_lost_in_the_middle_of_sending",
    "pass",
-   81.6,
+   84.5,
    "",
    ""
   ],
   [
    "test_9_wifi.Dropping.test_lost_while_downloading_a_book",
    "pass",
-   30.1,
+   34.2,
    "",
    ""
   ],
   [
    "test_9_wifi.NoConnection.test_an_expired_session_offline_stays_signed_in",
    "pass",
-   39.1,
+   43.9,
    "",
    ""
   ],
   [
    "test_9_wifi.NoConnection.test_flight_mode_is_never_touched",
    "pass",
-   41.4,
+   44.0,
    "",
    ""
   ],
   [
    "test_9_wifi.NoConnection.test_no_network_says_so_and_gives_up",
    "pass",
-   80.4,
+   82.8,
    "",
    ""
   ],
   [
    "test_9_wifi.NoConnection.test_off_that_may_be_flight_mode_waits_for_a_yes",
    "pass",
-   45.4,
+   46.4,
    "",
    ""
   ],
   [
    "test_9_wifi.NoConnection.test_the_end_of_flight_mode_syncs_an_open_book",
    "pass",
-   62.7,
+   65.0,
    "",
    ""
   ],
   [
    "test_9_wifi.NoConnection.test_the_end_of_flight_mode_syncs_an_open_library",
    "pass",
-   60.0,
+   62.2,
    "",
-   "sent 4 s after it ended"
+   "sent 5 s after it ended"
   ],
   [
    "test_9_wifi.NoConnection.test_the_tablets_own_flight_mode_is_known_without_the_check",
    "pass",
-   132.0,
+   138.3,
    "",
    ""
   ],
   [
    "test_9_wifi.Off.test_a_highlight_turns_it_on",
    "pass",
-   43.4,
+   44.6,
    "",
    ""
   ],
   [
    "test_9_wifi.Off.test_going_back_to_the_library_sends_the_place",
    "pass",
-   58.0,
+   59.3,
    "",
    ""
   ],
   [
    "test_9_wifi.Off.test_killed_while_it_is_on_leaves_it_off",
    "pass",
-   3.9,
+   5.3,
    "",
    "off 1 s after the app was killed"
   ],
   [
    "test_9_wifi.Off.test_opening_a_book_turns_it_on_syncs_and_turns_it_off",
    "pass",
-   21.5,
+   22.5,
    "",
    "off again 11 s after it went on"
   ],
   [
    "test_9_wifi.Off.test_page_turns_never_turn_it_on_and_the_place_goes_with_closing",
    "pass",
-   68.6,
+   71.1,
    "",
-   "12 page turns in 45 s; closing sent the place in 4 s, after its window was gone"
+   "12 page turns in 45 s; closing sent the place in 5 s, after its window was gone"
   ],
   [
    "test_9_wifi.Off.test_reading_on_after_a_sync_does_not_keep_it_on",
    "pass",
-   39.8,
+   41.3,
    "",
    "off 34 s after it came on, with a page turned every few seconds"
   ],
   [
    "test_9_wifi.Off.test_signing_in_turns_it_on",
    "pass",
-   51.9,
+   53.6,
    "",
    ""
   ],
   [
    "test_9_wifi.Off.test_starting_again_while_the_last_page_is_still_going_out",
    "pass",
-   46.7,
+   49.2,
    "",
    ""
   ],
   [
    "test_9_wifi.Off.test_switched_off_again_by_its_owner_meanwhile",
    "pass",
-   31.1,
+   32.8,
    "",
    ""
   ],
   [
    "test_9_wifi.Off.test_the_library_is_pulled_and_a_book_downloaded",
    "pass",
-   40.9,
+   44.9,
    "",
    ""
   ],
   [
    "test_9_wifi.On.test_a_closed_book_goes_with_another_books_sync",
    "pass",
-   31.3,
+   33.2,
    "",
    ""
   ],
   [
    "test_9_wifi.On.test_page_turns_send_the_place_when_connected",
    "pass",
-   23.6,
+   25.1,
+   "",
+   ""
+  ],
+  [
+   "test_9_wifi.OpenedEarly.test_nothing_holds_up_a_tap_for_long",
+   "pass",
+   64.4,
+   "",
+   "579 ms at most"
+  ],
+  [
+   "test_9_wifi.OpenedEarly.test_opened_read_and_closed_before_there_is_a_connection",
+   "pass",
+   128.2,
+   "",
+   "the page was there 3.0 s after the tap"
+  ],
+  [
+   "test_9_wifi.OpenedEarly.test_opened_read_and_closed_while_the_first_sync_goes_on",
+   "pass",
+   101.4,
+   "",
+   "the page was there 2.8 s after the tap"
+  ],
+  [
+   "test_9_wifi.OpenedEarly.test_page_turns_in_a_book_opened_early_leave_wifi_alone",
+   "pass",
+   96.8,
    "",
    ""
   ]

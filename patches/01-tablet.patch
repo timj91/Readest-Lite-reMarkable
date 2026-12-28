@@ -100,10 +100,32 @@ index 0000000..74ebe86
 +    assert!(cut.is_empty(), "cut at these sizes: {cut:?}");
 +}
 diff --git a/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js b/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js
-index 11930cb..9adfec1 100644
+index 11930cb..8ae9cf0 100644
 --- a/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js
 +++ b/apps/readest-lite/crates/blitz-qjs-script/src/bootstrap.js
-@@ -371,16 +371,19 @@
+@@ -163,10 +163,17 @@
+     if (change() !== false && obs)
+       queueMutation(obs, { type: 'attributes', target: el, attributeName: name }, oldValue);
+   }
+-  const kebab = (s) =>
+-    s.startsWith('--')
+-      ? s
+-      : s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()).replace(/^ms-/, '-ms-');
++  const kebabs = new Map();
++  const kebab = (s) => {
++    let name = kebabs.get(s);
++    if (name === undefined) {
++      name = s.startsWith('--')
++        ? s
++        : s.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()).replace(/^ms-/, '-ms-');
++      kebabs.set(s, name);
++    }
++    return name;
++  };
+   const define = (obj, props) => {
+     for (const k of Object.keys(props))
+       Object.defineProperty(obj, k, Object.getOwnPropertyDescriptor(props, k));
+@@ -371,16 +378,19 @@
    class EventTarget {
      addEventListener(type, cb, opts) {
        if (!cb) return;
@@ -126,7 +148,7 @@ index 11930cb..9adfec1 100644
      }
      dispatchEvent(ev) {
        const path = [];
-@@ -476,6 +479,8 @@
+@@ -476,6 +486,8 @@
        else if (undo.changed)
          for (const type of ['input', 'change'])
            box.dispatchEvent(new Event(type, { bubbles: true, composed: type === 'input' }));
@@ -135,7 +157,7 @@ index 11930cb..9adfec1 100644
      } else if (act?.localName === 'label' && !ev.defaultPrevented) {
        const control = labelControl(act);
        if (control && checkable(control) && !control.disabled) {
-@@ -534,6 +539,98 @@
+@@ -534,6 +546,98 @@
        'button, input:not([type="hidden" i]), meter, output, progress, select, textarea',
      );
    }
@@ -234,7 +256,18 @@ index 11930cb..9adfec1 100644
    // A submit button's activation behavior, after a click no listener cancelled: its form's
    // `submit`, which script cancels to handle the form itself (React's onSubmit). Returns whether
    // it was cancelled. When it wasn't, Blitz sends the form for a click from input (its default
-@@ -1352,11 +1449,15 @@
+@@ -1267,8 +1371,8 @@
+       return n.matches(this._id, s);
+     }
+     closest(s) {
+-      for (let e = this; e && e.nodeType === 1; e = e.parentNode) if (e.matches(s)) return e;
+-      return null;
++      const r = n.closest(this._id, s);
++      return r == null ? null : wrapIn(r, ownerOf(this));
+     }
+     getBoundingClientRect() {
+       const [x, y, width, height] = n.rect(this._id);
+@@ -1352,11 +1456,15 @@
        else this._scrollNow(x, y);
      }
      _scrollNow(x, y) {
@@ -255,7 +288,7 @@ index 11930cb..9adfec1 100644
      }
      _scrollSmoothly(x, y) {
        const [x0, y0] = [this.scrollLeft, this.scrollTop];
-@@ -2335,6 +2436,20 @@
+@@ -2335,6 +2443,20 @@
      );
    }
  
@@ -276,7 +309,49 @@ index 11930cb..9adfec1 100644
    // <link rel=stylesheet> inserted after parsing fires `load` once Blitz has added its sheet,
    // checked after each layout (`__blitzAfterLayout`): React holds a commit until new stylesheets
    // load. Blitz drops failed loads silently, so a sheet still missing after SHEET_MS is an `error`.
-@@ -3080,8 +3195,13 @@
+@@ -2475,6 +2597,10 @@
+   // are in different trees.
+   function treeOrder(a, b) {
+     if (a === b) return 0;
++    if (a._id !== -1 && b._id !== -1) {
++      const o = n.order(a._id, -1, b._id, -1);
++      if (o !== 2) return o;
++    }
+     const pa = ancestors(a),
+       pb = ancestors(b);
+     if (pa[0] !== pb[0]) return null;
+@@ -2496,6 +2622,12 @@
+   // are in different trees. One walk up from each node.
+   function pointOrder(na, oa, nb, ob) {
+     if (na === nb) return Math.sign(oa - ob);
++    // In one native call: a book's highlights compare thousands of points each time a chapter is
++    // laid out. A shadow root counts among its host's native children, and a fragment is no node.
++    if (na._id !== -1 && nb._id !== -1 && !na._shadow && !nb._shadow) {
++      const o = n.order(na._id, oa, nb._id, ob);
++      if (o !== 2) return o;
++    }
+     const pa = ancestors(na),
+       pb = ancestors(nb);
+     if (pa[0] !== pb[0]) return null;
+@@ -2672,6 +2804,17 @@
+       return rectList(out);
+     }
+     getBoundingClientRect() {
++      const { startContainer: sc, endContainer: ec, endOffset: eo } = this;
++      // All of an element, as foliate-js sizes a section: thousands of boxes, added up natively.
++      if (
++        sc === ec &&
++        sc.nodeType === 1 &&
++        sc._id !== -1 &&
++        !sc._shadow &&
++        this.startOffset === 0 &&
++        eo === n.children(sc._id).length
++      )
++        return new DOMRect(...n.contentBounds(sc._id));
+       return unionRect(this.getClientRects());
+     }
+     cloneContents() {
+@@ -3080,8 +3223,13 @@
    // Readest's selection handles capture the finger that drags them.
    const captures = new Map();
    function captured(type, init) {
@@ -292,7 +367,74 @@ index 11930cb..9adfec1 100644
      if (!el?.isConnected) return null;
      // screenX/Y are the window's client coordinates; an iframe's document starts at its frame's
      // content box.
-@@ -3194,7 +3314,10 @@
+@@ -3150,12 +3298,18 @@
+   // the page's Intl.Segmenter's, as Readest's own word selection's.
+   const LONG_PRESS_MS = 500;
+   const TOUCH_SLOP = 15;
++  // The window's pen is a finger with this number. Where its strokes select
++  // (__READEST_PEN_SELECTS), one in a book does as soon as it has gone this far; less is a tap.
++  const PEN = 1;
++  const PEN_SLOP = 10;
+   let press = null;
+   function trackPress(type, init, target, doc) {
+     if (init.pointerType !== 'touch') return;
+     if (type === 'pointerdown') {
+       if (press) clearTimeout(press.timer);
+-      const p = { doc, target, x: init.clientX, y: init.clientY, held: false };
++      window.__READEST_PEN = !!window.__READEST_PEN_SELECTS && init.identifier === PEN;
++      const pen = window.__READEST_PEN && doc !== document;
++      const p = { doc, target, x: init.clientX, y: init.clientY, held: false, pen };
+       p.timer = setTimeout(() => holdPress(p), LONG_PRESS_MS);
+       press = p;
+       return;
+@@ -3167,7 +3321,18 @@
+     }
+     const moved =
+       type === 'pointermove' &&
+-      Math.hypot(init.clientX - press.x, init.clientY - press.y) > TOUCH_SLOP;
++      Math.hypot(init.clientX - press.x, init.clientY - press.y) >
++        (press.pen ? PEN_SLOP : TOUCH_SLOP);
++    if (moved && press.pen) {
++      const word = wordNear(press.doc, press.x, press.y);
++      if (word) {
++        clearTimeout(press.timer);
++        press.held = true;
++        selectPressed(press, word);
++        dragPress(press, init.clientX, init.clientY);
++        return;
++      }
++    }
+     if (moved || type === 'pointerup' || type === 'pointercancel') {
+       clearTimeout(press.timer);
+       press = null;
+@@ -3177,24 +3342,28 @@
+     if (press !== p) return;
+     p.held = true;
+     const { doc, x, y } = p;
+-    const word = wordAt(doc, x, y);
+-    if (word) {
+-      p.word = word;
+-      const sel = doc.getSelection();
+-      sel.removeAllRanges();
+-      sel.addRange(word.cloneRange());
+-      doc.dispatchEvent(new Event('selectionchange'));
+-      n.touchSelecting(doc._id);
+-    }
++    const word = (p.pen ? wordNear : wordAt)(doc, x, y);
++    if (word) selectPressed(p, word);
+     const view = doc.defaultView ?? window;
+     const init = { bubbles: true, cancelable: true, composed: true, view, clientX: x, clientY: y };
+     p.target.dispatchEvent(new PointerEvent('contextmenu', { ...init, pointerType: 'touch' }));
+   }
++  function selectPressed(p, word) {
++    p.word = word;
++    const sel = p.doc.getSelection();
++    sel.removeAllRanges();
++    sel.addRange(word.cloneRange());
++    p.doc.dispatchEvent(new Event('selectionchange'));
++    n.touchSelecting(p.doc._id);
++  }
+   // A finger moved after a long press drags the selection's end from word to word, as
    // Chromium's touch selection does: from the word held to the word under the finger, before it
    // or after.
    function dragPress(p, x, y) {
@@ -304,7 +446,38 @@ index 11930cb..9adfec1 100644
      if (!to) return;
      const r = p.doc.createRange();
      if (to.compareBoundaryPoints(Range.START_TO_START, p.word) < 0) {
-@@ -3564,7 +3687,7 @@
+@@ -3230,6 +3399,30 @@
+     }
+     return null;
+   }
++  // The word a pen starts from: the one under it, or the nearest in the line right beside it, for
++  // a stroke that starts between two lines, at a mark, or just before the text.
++  function wordNear(doc, x, y) {
++    const word = wordAt(doc, x, y);
++    if (word || !globalThis.Intl?.Segmenter) return word;
++    const at = doc.caretPositionFromPoint(x, y);
++    if (at?.offsetNode?.nodeType !== 3) return null;
++    const r = at.getClientRect();
++    const reach = r.height * 0.75;
++    if (Math.abs(r.left - x) > reach || y < r.top - reach || y > r.bottom + reach) return null;
++    let near = null;
++    const words = new Intl.Segmenter(undefined, { granularity: 'word' });
++    for (const s of words.segment(at.offsetNode.data)) {
++      if (!s.isWordLike) continue;
++      const end = s.index + s.segment.length;
++      const away = Math.max(s.index - at.offset, at.offset - end, 0);
++      if (!near || away < near.away) near = { away, start: s.index, end };
++    }
++    if (!near || near.away > 3) return null;
++    const range = doc.createRange();
++    range.setStart(at.offsetNode, near.start);
++    range.setEnd(at.offsetNode, near.end);
++    return range;
++  }
+   // The release of a long press: no click (nor its default action).
+   function pressClicked(type, init) {
+     if (type !== 'click' || init.pointerType !== 'touch' || !press?.held) return false;
+@@ -3564,7 +3757,7 @@
            .join(' '),
        );
    // location follows history.pushState/replaceState (Next's router reads it back). Loading
@@ -313,7 +486,7 @@ index 11930cb..9adfec1 100644
    let href = n.href;
    const hrefParts = () => {
      const m = /^([a-z][a-z0-9+.-]*:)(?:\/\/([^/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/i.exec(href) || [];
-@@ -3577,7 +3700,12 @@
+@@ -3577,7 +3770,12 @@
        hash: m[5] || '',
      };
    };
@@ -327,7 +500,7 @@ index 11930cb..9adfec1 100644
    const location = {
      get href() {
        return href;
-@@ -3995,6 +4123,7 @@
+@@ -3995,6 +4193,7 @@
      ResizeObserver,
      // Called by the host after a layout: delivers ResizeObserver changes; returns how many fired.
      __blitzAfterLayout() {
@@ -335,7 +508,7 @@ index 11930cb..9adfec1 100644
        for (const h of n.goneHandles()) forget(h);
        let k = pendingSheets.size ? checkSheets() : 0;
        if (loadingFrames.size) k += checkFrames();
-@@ -4084,6 +4213,8 @@
+@@ -4084,6 +4283,8 @@
          (path[0] instanceof HTMLInputElement || path[0] instanceof HTMLTextAreaElement)
        )
          path[0].setAttribute('value', init.value);
@@ -344,6 +517,226 @@ index 11930cb..9adfec1 100644
        const p = init.kind === 'pointer';
        if (p && pressClicked(type, init)) return 1;
        if (p && type.startsWith('pointer')) trackPress(type, init, path[0], doc);
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/src/ops.rs b/apps/readest-lite/crates/blitz-qjs-script/src/ops.rs
+index c21befa..324a33d 100644
+--- a/apps/readest-lite/crates/blitz-qjs-script/src/ops.rs
++++ b/apps/readest-lite/crates/blitz-qjs-script/src/ops.rs
+@@ -284,6 +284,40 @@ fn flat(rects: Vec<blitz_dom::BoundingRect>) -> Vec<f64> {
+         .collect()
+ }
+ 
++fn content_bounds(doc: &BaseDocument, node: NodeId) -> Vec<f64> {
++    let children = |n: NodeId| doc.get_node(n).map_or(&[][..], |n| &n.children[..]);
++    let mut first = None;
++    let mut solid: Option<[f64; 4]> = None; // left, top, right, bottom
++    let mut stack: Vec<(NodeId, bool)> = children(node).iter().rev().map(|&c| (c, true)).collect();
++    while let Some((id, is_child)) = stack.pop() {
++        let Some(n) = doc.get_node(id) else { continue };
++        let rects = match &n.data {
++            NodeData::Text(t) => doc.text_rects(id, 0, t.content.len()),
++            // A shadow tree is not part of what its host holds.
++            NodeData::Element(e) if &*e.name.local == SHADOW_ROOT => continue,
++            NodeData::Element(_) if is_child => doc.node_client_rects(id),
++            _ => Vec::new(),
++        };
++        for r in rects {
++            let edges = [r.x, r.y, r.x + r.width, r.y + r.height];
++            first.get_or_insert(edges);
++            if r.width != 0.0 || r.height != 0.0 {
++                let [x0, y0, x1, y1] = solid.unwrap_or(edges);
++                solid = Some([
++                    x0.min(edges[0]),
++                    y0.min(edges[1]),
++                    x1.max(edges[2]),
++                    y1.max(edges[3]),
++                ]);
++            }
++        }
++        stack.extend(n.children.iter().rev().map(|&c| (c, false)));
++    }
++    solid
++        .or(first)
++        .map_or_else(Vec::new, |[x0, y0, x1, y1]| vec![x0, y0, x1 - x0, y1 - y0])
++}
++
+ const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+ const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
+ const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
+@@ -618,6 +652,58 @@ pub(crate) fn install(ctx: &Ctx<'_>, shared: Rc<RefCell<Shared>>, base: Option<&
+         .flatten()
+     });
+     let d = docs.clone();
++    // Whether the boundary point (a, oa) comes before (-1), at (0) or after (1) the point (b, ob)
++    // in tree order; 2 when they are in different trees. An offset of -1 is before every child.
++    op!("order", move |a: f64, oa: f64, b: f64, ob: f64| -> i32 {
++        if d.dec(a).0 != d.dec(b).0 {
++            return 2;
++        }
++        d.with(a, |doc, a, _| {
++            let b = d.dec(b).1;
++            let path = |from: NodeId| {
++                let mut path = vec![from];
++                while let Some(p) = doc.get_node(path[path.len() - 1]).and_then(|n| n.parent) {
++                    path.push(p);
++                }
++                path.reverse();
++                path
++            };
++            let sign = |x: f64, y: f64| if x < y { -1 } else { i32::from(x > y) };
++            if a == b {
++                return sign(oa, ob);
++            }
++            let (pa, pb) = (path(a), path(b));
++            if pa[0] != pb[0] {
++                return 2;
++            }
++            let i = pa.iter().zip(&pb).take_while(|(x, y)| x == y).count();
++            let index = |n: NodeId| {
++                doc.get_node(pa[i - 1])
++                    .and_then(|p| p.children.iter().position(|&c| c == n))
++                    .unwrap_or(0) as f64
++            };
++            match (pa.get(i), pb.get(i)) {
++                (None, Some(&y)) => {
++                    if index(y) < oa {
++                        1
++                    } else {
++                        -1
++                    }
++                }
++                (Some(&x), None) => {
++                    if index(x) < ob {
++                        -1
++                    } else {
++                        1
++                    }
++                }
++                (Some(&x), Some(&y)) => sign(index(x), index(y)),
++                (None, None) => 0,
++            }
++        })
++        .unwrap_or(2)
++    });
++    let d = docs.clone();
+     // False when `child` is in another document than `parent` (nodes are not adopted).
+     op!("insert", move |parent: f64,
+                         child: f64,
+@@ -818,6 +904,15 @@ pub(crate) fn install(ctx: &Ctx<'_>, shared: Rc<RefCell<Shared>>, base: Option<&
+         .unwrap_or(false)
+     });
+     let d = docs.clone();
++    // Stays in `h`'s tree, as `query` does.
++    op!("closest", move |h: f64, sel: String| -> Option<f64> {
++        d.with(h, |doc, n, tag| {
++            let found = doc.closest(n, &sel).ok().flatten()?;
++            (found == n || in_tree_of(doc, found, n)).then(|| d.enc(tag, found))
++        })
++        .flatten()
++    });
++    let d = docs.clone();
+     op!("queryAll", move |scope: f64, sel: String| -> Vec<f64> {
+         d.with(scope, |doc, scope, tag| {
+             doc.query_selector_all_in(scope, &sel).ok().map(|v| {
+@@ -940,6 +1035,14 @@ pub(crate) fn install(ctx: &Ctx<'_>, shared: Rc<RefCell<Shared>>, base: Option<&
+         .unwrap_or_default()
+     });
+     let d = docs.clone();
++    // The box around all that node `h` holds: [x, y, width, height], or nothing. It is what the
++    // boxes of a range over its contents come to: of each child element, and of each text below.
++    op!("contentBounds", move |h: f64| -> Vec<f64> {
++        d.resolve(h, "contentBounds");
++        d.with(h, |doc, n, _| content_bounds(doc, n))
++            .unwrap_or_default()
++    });
++    let d = docs.clone();
+     // Script's selection, painted: from UTF-16 offset `start` of text node `a` to `end` of text
+     // node `b` (of the same document).
+     op!("select", move |a: f64, start: f64, b: f64, end: f64| {
+@@ -1052,25 +1155,38 @@ pub(crate) fn install(ctx: &Ctx<'_>, shared: Rc<RefCell<Shared>>, base: Option<&
+         .flatten()
+     });
+     let d = docs.clone();
+-    // An element's scroll offset: [scrollLeft, scrollTop].
++    // An element's scroll offset: [scrollLeft, scrollTop]. As in a browser, scrollLeft reads back what
++    // was set, also where the page is painted a fraction beside it: Readest's paginator counts pages
++    // with it, and half a page less a fraction would be the page before.
++    let set = Rc::new(RefCell::new(HashMap::<u64, (f64, f64)>::new()));
++    let offset = move |set: &HashMap<u64, (f64, f64)>, h: f64, doc: &BaseDocument, n: NodeId| {
++        let o = *doc.get_node(n)?.scroll_offset();
++        let x = set.get(&h.to_bits()).filter(|(_, painted)| *painted == o.x);
++        Some((x.map_or(o.x, |(asked, _)| *asked), o.y))
++    };
++    let asked = set.clone();
+     op!("scroll", move |h: f64| -> Vec<f64> {
+-        d.with(h, |doc, n, _| {
+-            doc.get_node(n).map(|node| {
+-                let o = node.scroll_offset();
+-                vec![o.x, o.y]
+-            })
+-        })
+-        .flatten()
+-        .unwrap_or(vec![0.0; 2])
++        d.with(h, |doc, n, _| offset(&asked.borrow(), h, doc, n).map(|(x, y)| vec![x, y]))
++            .flatten()
++            .unwrap_or(vec![0.0; 2])
+     });
+     let d = docs.clone();
+     // Scrolls an element to (x, y) CSS px, clamped to what it can scroll; false when it did not move.
+     op!("scrollTo", move |h: f64, x: f64, y: f64| -> bool {
+         d.resolve(h, "scrollTo");
+         d.with(h, |doc, n, _| {
+-            let before = doc.get_node(n).map(|node| *node.scroll_offset());
++            let mut set = set.borrow_mut();
++            let before = offset(&set, h, doc, n);
+             doc.scroll_to(n, x, y, blitz_dom::ScrollBehavior::Instant);
+-            before != doc.get_node(n).map(|node| *node.scroll_offset())
++            set.remove(&h.to_bits());
++            if let Some((x, y)) = offset(&set, h, doc, n) {
++                doc.scroll_to(n, whole_pixels(doc, n, x), y, blitz_dom::ScrollBehavior::Instant);
++                let painted = doc.get_node(n).map_or(x, |node| node.scroll_offset().x);
++                if painted != x {
++                    set.insert(h.to_bits(), (x, painted));
++                }
++            }
++            before != offset(&set, h, doc, n)
+         })
+         .unwrap_or(false)
+     });
+@@ -1294,3 +1410,34 @@ fn byte_at(content: &str, u16_offset: f64) -> usize {
+     }
+     content.len()
+ }
++
++/// The offset beside `x` that paints what is at `x` on a whole device pixel. Boxes are painted on
++/// whole device pixels and an offset moves them by a fraction, so the same page would be painted half
++/// a pixel aside once a chapter of another width loads before it: on e-ink, a flash of the screen.
++fn whole_pixels(doc: &BaseDocument, n: NodeId, x: f64) -> f64 {
++    let Some(node) = doc.get_node(n) else {
++        return x;
++    };
++    let start = |c: &NodeId| {
++        let c = doc.get_node(*c)?;
++        let (exact, painted) = (c.unrounded_layout(), c.final_layout());
++        let left = f64::from(exact.location.x);
++        let shown = left <= x + 0.5 && x + 0.5 < left + f64::from(exact.size.width);
++        shown.then(|| (left, f64::from(painted.location.x)))
++    };
++    let Some((mut exact, mut painted)) = node.children.iter().find_map(start) else {
++        return x;
++    };
++    let mut at = Some(node);
++    while let Some(b) = at {
++        let moved = if b.id == n { 0.0 } else { b.scroll_offset().x };
++        exact += f64::from(b.unrounded_layout().location.x) - moved;
++        painted += f64::from(b.final_layout().location.x) - moved;
++        at = b.containing_block().and_then(|id| doc.get_node(id));
++    }
++    let scale = doc.viewport().scale_f64();
++    // Halves go up, as layout rounds them, also when the sum above falls just short of one.
++    let whole = ((exact - x) * scale + 0.52).floor() / scale;
++    let to = painted - whole;
++    if (to - x).abs() < 1.0 { to } else { x }
++}
 diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/caret_off_text.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/caret_off_text.rs
 index 6fb7c23..890eea1 100644
 --- a/apps/readest-lite/crates/blitz-qjs-script/tests/caret_off_text.rs
@@ -553,6 +946,56 @@ index 0000000..bd9ef1b
 +    assert!(many > 10 && one == 1, "{many} and {one} frames");
 +    assert!((as_far / far - 1.0).abs() < 0.25, "{far} and {as_far}");
 +}
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/range.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/range.rs
+index 5092ff6..1f57567 100644
+--- a/apps/readest-lite/crates/blitz-qjs-script/tests/range.rs
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/range.rs
+@@ -104,7 +104,8 @@ fn setting_a_boundary_point_walks_up_once_from_each_point() {
+         console.log(select, reads, r.startContainer === t1, r.endContainer === bt);
+     ");
+     assert_eq!(errors, Vec::<String>::new());
+-    assert_eq!(logs, ["0 13 true true"]);
++    // None at all since the order of two points is found natively.
++    assert_eq!(logs, ["0 0 true true"]);
+ }
+ 
+ #[test]
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/range_rects.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/range_rects.rs
+index 740dd95..9bfa445 100644
+--- a/apps/readest-lite/crates/blitz-qjs-script/tests/range_rects.rs
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/range_rects.rs
+@@ -263,3 +263,31 @@ fn placing_a_range_does_not_step_through_the_children_it_skips() {
+     );
+     assert_eq!(logs, ["true,true true,true"]);
+ }
++
++#[test]
++fn a_range_over_all_of_an_element_has_the_box_around_its_boxes() {
++    // Sized in one native step. It is the union of what `getClientRects` lists one by one.
++    let logs = run(
++        "<div id='a' style='width:300px'><p style='margin:10px 5px 7px 30px'>•• <i>◦◦ <b>▪▪</b></i></p>\
++         •• <span style='position:relative; left:40px'>◦◦</span><p style='display:none'>••</p>\
++         <div style='width:350px'></div><section><p style='width:380px; height:9px'></p></section></div>\
++         <div id='b'></div><div id='c'><p style='display:none'>••</p></div><div id='d'><span></span></div>",
++        "",
++        "const union = (r) => {
++          const all = [...r.getClientRects()], solid = all.filter((q) => q.width || q.height);
++          if (!solid.length) return all[0] ?? new DOMRect();
++          const [x, y] = ['left', 'top'].map((k) => Math.min(...solid.map((q) => q[k])));
++          const [x1, y1] = ['right', 'bottom'].map((k) => Math.max(...solid.map((q) => q[k])));
++          return new DOMRect(x, y, x1 - x, y1 - y);
++        };
++        for (const id of ['a', 'b', 'c', 'd']) {
++          const r = document.createRange();
++          r.selectNodeContents($(id));
++          console.log(id, box(r.getBoundingClientRect()) === box(union(r)));
++        }
++        const r = document.createRange();
++        r.selectNodeContents($('a'));
++        console.log(r.getBoundingClientRect().width);",
++    );
++    assert_eq!(logs, ["a true", "b true", "c true", "d true", "350"]);
++}
 diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/select_picker.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/select_picker.rs
 new file mode 100644
 index 0000000..cf4acac
@@ -673,6 +1116,26 @@ index 0000000..cf4acac
 +    assert_eq!(count(&mut doc), 0.0);
 +    assert_eq!(doc.take_js_errors(), Vec::<String>::new());
 +}
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/shadow_dom.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/shadow_dom.rs
+index d0e73da..dce9045 100644
+--- a/apps/readest-lite/crates/blitz-qjs-script/tests/shadow_dom.rs
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/shadow_dom.rs
+@@ -51,6 +51,7 @@ fn shadow_root_is_its_own_tree() {
+             console.log(!!inner, inner.parentNode === root, inner.getRootNode() === root, inner.isConnected, root.parentNode);
+             console.log(document.getElementById('in'), document.querySelectorAll('div').length, host.querySelector('div'), host.childNodes.length, host.firstChild);
+             console.log(root.childNodes.length, root.children.length, root.querySelectorAll('div').length, root.firstElementChild.localName);
++            console.log(inner.closest('#in, .host') === inner, inner.closest('.host'), host.closest('body > .host') === host, host.closest('#in'));
+             try {{ host.attachShadow({{ mode: 'open' }}); }} catch (e) {{ console.log(e.name); }}"
+         ),
+     );
+@@ -62,6 +63,7 @@ fn shadow_root_is_its_own_tree() {
+             "true true true true null",
+             "null 1 null 0 null",
+             "2 2 1 style",
++            "true null true null",
+             "NotSupportedError",
+         ]
+     );
 diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs
 index 907193a..7a71525 100644
 --- a/apps/readest-lite/crates/blitz-qjs-script/tests/touch_pan.rs
@@ -819,6 +1282,83 @@ index 907193a..7a71525 100644
 +    assert_eq!(doc.take_js_errors(), Vec::<String>::new());
 +    assert_eq!(doc.take_messages(), ["log: 1200 true"]);
 +}
+diff --git a/apps/readest-lite/crates/blitz-qjs-script/tests/whole_pixels.rs b/apps/readest-lite/crates/blitz-qjs-script/tests/whole_pixels.rs
+new file mode 100644
+index 0000000..0e139d0
+--- /dev/null
++++ b/apps/readest-lite/crates/blitz-qjs-script/tests/whole_pixels.rs
+@@ -0,0 +1,71 @@
++//! A scroll offset set by a page keeps what it shows on whole device pixels. Readest's paginator
++//! puts a chapter before the one on screen and moves the offset by its width, a fraction of a
++//! pixel included: the page stood half a device pixel aside after that, a flash on e-ink.
++
++use blitz_dom::{Document as _, DocumentConfig};
++use blitz_qjs_script::QjsDocument;
++use blitz_traits::shell::{ColorScheme, Viewport};
++
++/// Where the box with the id `on` is painted, in device pixels, after `script`.
++fn painted(script: &str) -> f64 {
++    let html = "<!DOCTYPE html><html style='margin:0'><body style='margin:0'>\
++        <div id='c' style='margin-left:14.125px;width:781.75px;height:50px;display:flex;overflow:hidden'>\
++        <div id='on' style='flex:none;width:6644.875px;height:50px'></div>\
++        <div style='flex:none;width:6254px;height:50px'></div></div></body></html>";
++    let config = DocumentConfig {
++        viewport: Some(Viewport::new(1620, 300, 2.0, ColorScheme::Light)),
++        ..DocumentConfig::default()
++    };
++    let mut doc = QjsDocument::from_html(html, config);
++    doc.inner_mut().resolve(0.0);
++    doc.eval(
++        &format!(
++            "const c = document.getElementById('c'), on = document.getElementById('on');
++            const before = (w) => {{ const d = document.createElement('div'); d.style.cssText = `flex:none;height:50px;width:${{w}}px`; c.prepend(d); return d; }};
++            {script}"
++        ),
++        "test",
++    );
++    assert_eq!(doc.take_js_errors(), Vec::<String>::new());
++    doc.inner_mut().resolve(0.0);
++    let inner = doc.inner();
++    let on = inner.query_selector("#on").unwrap().unwrap();
++    let node = inner.get_node(on).unwrap();
++    f64::from(node.absolute_position(0.0, 0.0).x) * 2.0
++}
++
++#[test]
++fn a_chapter_put_before_the_page_leaves_it_where_it_was() {
++    let alone = painted("c.scrollLeft = 3127;");
++    assert_eq!(alone.fract(), 0.0);
++    for width in ["781.75", "7035.75", "390.875", "1172.625", "781.6", "97.3125"] {
++        let after = painted(&format!(
++            "c.scrollLeft = 3127; const was = on.getBoundingClientRect().left; before({width}); c.scrollLeft += on.getBoundingClientRect().left - was;"
++        ));
++        assert_eq!(after, alone, "{width}");
++        let anew = painted(&format!("before({width}); c.scrollLeft = 3127 + {width};"));
++        assert_eq!(anew, alone, "{width}, from its start");
++    }
++}
++
++#[test]
++fn setting_what_was_read_moves_nothing() {
++    for x in ["3127", "781.75", "1563.5", "2345.25", "100.3"] {
++        let once = painted(&format!("before(781.75); c.scrollLeft = {x};"));
++        let often = painted(&format!(
++            "before(781.75); c.scrollLeft = {x}; for (let i = 0; i < 20; i++) {{ c.scrollLeft = c.scrollLeft + 1; c.scrollLeft = c.scrollLeft - 1; c.scrollLeft = c.scrollLeft; }}"
++        ));
++        assert_eq!((once, once.fract()), (often, 0.0), "{x}");
++    }
++}
++
++#[test]
++fn a_page_reads_back_the_offset_it_set() {
++    for x in ["3127", "781.6", "1563.5", "2345.3", "100.3"] {
++        painted(&format!(
++            "before(781.75); c.scrollLeft = {x}; if (c.scrollLeft !== {x}) throw new Error(`set {x}, read ${{c.scrollLeft}}`);
++            c.scrollLeft += 0; if (c.scrollLeft !== {x}) throw new Error(`moved to ${{c.scrollLeft}}`);
++            c.scrollLeft = 1e6; if (c.scrollLeft !== c.scrollWidth - c.clientWidth && c.scrollLeft > 1e5) throw new Error('past the end');"
++        ));
++    }
++}
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml b/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml
 index 2222a80..c7e2e78 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/Cargo.toml
@@ -842,7 +1382,7 @@ index 2222a80..c7e2e78 100644
  macos-private-api = ["tauri-runtime/macos-private-api"]
  
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
-index 821c710..e754f23 100644
+index 821c710..116b220 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/display.rs
 @@ -4,9 +4,13 @@
@@ -860,7 +1400,15 @@ index 821c710..e754f23 100644
  use x11rb::connection::{Connection, RequestConnection as _};
  use x11rb::properties::WmSizeHints;
  use x11rb::protocol::Event;
-@@ -34,13 +38,69 @@ pub(crate) enum Input {
+@@ -30,17 +34,86 @@ pub(crate) enum Input {
+         x: f32,
+         y: f32,
+     },
++    /// Whether the next press is a pen's.
++    Pen(bool),
++    /// What is down was no touch of the page's.
++    Cancel,
+     Close,
  }
  
  pub(crate) struct Display {
@@ -886,6 +1434,8 @@ index 821c710..e754f23 100644
 +    picture: Vec<u8>,
 +    /// Since when it stands in for the page, whose frames wait.
 +    shown: Option<Instant>,
++    /// What stands in is only what the screen showed before (`hold`), for a shorter time.
++    holding: bool,
 +    /// Where the page was tapped meanwhile, for when it is back.
 +    tap: Option<(f32, f32)>,
 +    /// The finger came down on the picture: the page doesn't hear of it until it is up again.
@@ -912,13 +1462,20 @@ index 821c710..e754f23 100644
 +                    .filter(|t| !self.held || (t.0 - x).abs().max((t.1 - y).abs()) < 24.0);
 +                self.held
 +            }
-+            Input::Close => false,
++            Input::Cancel => {
++                self.tap = None;
++                std::mem::take(&mut self.held)
++            }
++            Input::Pen(_) | Input::Close => false,
 +        }
 +    }
 +}
 +
 +/// A page that never says it is done shows after this long.
 +const KEPT_FOR: Duration = Duration::from_secs(20);
++
++/// The same for `hold`, where nothing else tells that the page is at work.
++const HOLD_FOR: Duration = Duration::from_secs(10);
 +
 +/// Taps this soon after the picture came were meant for what it replaced: its close button is
 +/// where the library's is, which closes the app.
@@ -932,7 +1489,7 @@ index 821c710..e754f23 100644
  }
  
  impl Display {
-@@ -51,13 +111,24 @@ impl Display {
+@@ -51,13 +124,24 @@ impl Display {
          w: u32,
          h: u32,
          title: &str,
@@ -959,7 +1516,7 @@ index 821c710..e754f23 100644
              Ok(d) => Some(d),
              Err(e) => {
                  log::error!("BLITZ_TAURI_WINDOW: no X11 window: {e}");
-@@ -66,11 +137,47 @@ impl Display {
+@@ -66,11 +150,47 @@ impl Display {
          }
      }
  
@@ -1007,7 +1564,7 @@ index 821c710..e754f23 100644
          on_input: impl Fn(Input) + Send + 'static,
      ) -> Result<Self, Box<dyn std::error::Error>> {
          let (conn, screen_num) = RustConnection::connect(None)?;
-@@ -139,11 +246,13 @@ impl Display {
+@@ -139,11 +259,13 @@ impl Display {
              format,
          };
          let d = Self {
@@ -1023,7 +1580,7 @@ index 821c710..e754f23 100644
          };
          let (last, (cw, ch)) = (d.last.clone(), (f32::from(w), f32::from(h)));
          std::thread::spawn(move || {
-@@ -193,22 +302,103 @@ impl Display {
+@@ -193,22 +315,120 @@ impl Display {
          Ok(d)
      }
  
@@ -1046,7 +1603,20 @@ index 821c710..e754f23 100644
 +        let (w, h) = (usize::from(self.w), usize::from(self.h));
 +        self.present(&picture, w * 4, (0, 0, w, h));
 +        kept.shown = Some(Instant::now());
++        kept.holding = false;
 +        kept.tap = None;
++    }
++
++    /// Leaves the screen as it is until `done_with_kept`: a book that opens draws an empty page, a
++    /// spinner, its text and its page number one by one, and each is a refresh on e-ink. The
++    /// picture for `show_kept` stays.
++    pub fn hold(&self) {
++        let mut kept = self.kept.lock().unwrap();
++        if kept.shown.is_none() && !self.prev.lock().unwrap().is_empty() {
++            kept.shown = Some(Instant::now());
++            kept.holding = true;
++            kept.tap = None;
++        }
 +    }
 +
 +    /// Whether a kept picture stands in for the page.
@@ -1056,7 +1626,9 @@ index 821c710..e754f23 100644
 +
 +    /// When the page shows whether it is done or not.
 +    pub fn kept_until(&self) -> Option<Instant> {
-+        self.kept.lock().unwrap().shown.map(|t| t + KEPT_FOR)
++        let kept = self.kept.lock().unwrap();
++        let time = if kept.holding { HOLD_FOR } else { KEPT_FOR };
++        kept.shown.map(|t| t + time)
 +    }
 +
 +    /// The page's frames show again, this one first. Returns the last tap on the kept picture, if
@@ -1072,8 +1644,10 @@ index 821c710..e754f23 100644
 +            let (x0, y0, x1, y1) = around(at, (w, h));
 +            let prev = self.prev.lock().unwrap();
 +            (y0..y1).all(|y| {
-+                prev[(y * w + x0) * 4..(y * w + x1) * 4]
-+                    == data[y * stride + x0 * 4..y * stride + x1 * 4]
++                let was = &prev[(y * w + x0) * 4..(y * w + x1) * 4];
++                let is = &data[y * stride + x0 * 4..y * stride + x1 * 4];
++                let pixels = was.as_chunks().0.iter().zip(is.as_chunks().0);
++                !pixels.into_iter().any(|(a, b)| differ(a, b))
 +            })
 +        });
 +        self.present(data, stride, (0, 0, w, h));
@@ -1134,7 +1708,7 @@ index 821c710..e754f23 100644
  }
  
  /// The window frames go to.
-@@ -226,6 +416,9 @@ struct Target {
+@@ -226,6 +446,9 @@ struct Target {
  enum PixelFormat {
      /// 32 bits per pixel, BGRX; `gray` shows the frame as an e-ink screen would.
      Bgrx { gray: bool },
@@ -1144,7 +1718,7 @@ index 821c710..e754f23 100644
      /// 8 bits per pixel on a StaticGray visual (Kindle's X server); `invert` when white is 0.
      Gray8 { invert: bool },
  }
-@@ -234,7 +427,7 @@ impl PixelFormat {
+@@ -234,7 +457,7 @@ impl PixelFormat {
      fn bytes(self) -> usize {
          match self {
              PixelFormat::Gray8 { .. } => 1,
@@ -1153,7 +1727,7 @@ index 821c710..e754f23 100644
          }
      }
  }
-@@ -258,6 +451,12 @@ fn convert(src: &[u8], dst: &mut [u8], format: PixelFormat) {
+@@ -258,12 +481,24 @@ fn convert(src: &[u8], dst: &mut [u8], format: PixelFormat) {
              }
          }
          PixelFormat::Bgrx { gray: false } => dst.copy_from_slice(src.as_flattened()),
@@ -1166,7 +1740,20 @@ index 821c710..e754f23 100644
      }
  }
  
-@@ -282,7 +481,13 @@ fn update(
++/// Whether two pixels look different. Text and edges drawn anew can come out a shade beside what
++/// they were, which nobody sees, but which refreshed that part of an e-ink screen.
++fn differ(a: &[u8; 4], b: &[u8; 4]) -> bool {
++    a != b && a.iter().zip(b).any(|(a, b)| a.abs_diff(*b) > 2)
++}
++
+ /// Brings `shown` (the window's pixels) and `prev` (the cairo frame they came from) up to the
+ /// cairo frame `data` (`stride` bytes a row), which differs from `prev` only `within` a box;
+-/// returns the box of the window to send again, `None` when nothing changed. Each row is
++/// returns the box of the window to send again, `None` when nothing changed that can be seen. Each row is
+ /// compared, and what changed in it converted, in one pass: a Kindle's memory, not its CPU, sets
+ /// the pace.
+ fn update(
+@@ -282,7 +517,21 @@ fn update(
          prev.resize(w * 4 * h, 0);
          shown.resize(w * bytes * h, 0);
      }
@@ -1178,10 +1765,18 @@ index 821c710..e754f23 100644
 +        let (x1, y1) = (within.2.min(w), within.3.min(h));
 +        (within.0.min(x1), within.1.min(y1), x1, y1)
 +    };
++    let seen = |y: usize| {
++        let was = &prev[(y * w + wx0) * 4..(y * w + wx1) * 4];
++        let is = &data[y * stride + wx0 * 4..y * stride + wx1 * 4];
++        was != is && (was.as_chunks().0.iter().zip(is.as_chunks().0)).any(|(p, q)| differ(p, q))
++    };
++    if !first && !(wy0..wy1).any(seen) {
++        return None;
++    }
      let (mut x0, mut y0, mut x1, mut y1) = (w, None, 0, 0);
      for y in wy0..wy1 {
          let src = &data[y * stride..y * stride + w * 4];
-@@ -401,12 +606,63 @@ fn put(
+@@ -401,12 +650,64 @@ fn put(
  
  #[cfg(test)]
  mod tests {
@@ -1227,6 +1822,7 @@ index 821c710..e754f23 100644
 +            update(&mut prev, &mut shown, &data, w * 4, (w, h), within, format)
 +        };
 +        assert_eq!(to(1, (0, 0, 0, 0)), Some((0, 0, 4, 3)), "the first frame");
++        assert_eq!(to(3, (0, 0, 4, 3)), None, "a shade nobody sees");
 +        for off in [
 +            (5, 0, 5, 3),
 +            (9, 0, 12, 3),
@@ -1234,10 +1830,10 @@ index 821c710..e754f23 100644
 +            (0, 7, 4, 9),
 +            (3, 2, 1, 1),
 +        ] {
-+            assert_eq!(to(2, off), None, "{off:?}");
++            assert_eq!(to(9, off), None, "{off:?}");
 +        }
 +        assert_eq!(
-+            to(2, (2, 1, 9, 9)),
++            to(4, (2, 1, 9, 9)),
 +            Some((2, 1, 4, 3)),
 +            "what is on it still shows"
 +        );
@@ -1246,6 +1842,186 @@ index 821c710..e754f23 100644
      // The Kindle's touch driver adds a wheel press to a quick swipe while the finger is down (the
      // trace logged a swipe from (464, 861) to (484, 1115) with a back-turn click at (179, 724)
      // between its press and release): the click reset the pan and clicked what lay under it.
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/dom-parser.js b/apps/readest-lite/crates/tauri-runtime-blitz/src/dom-parser.js
+index a58cf58..18e9fc8 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/src/dom-parser.js
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/dom-parser.js
+@@ -111,6 +111,17 @@
+       for (let n = other; n; n = n.parentNode) if (n === this) return true;
+       return false;
+     }
++    compareDocumentPosition(other) {
++      if (other === this) return 0;
++      const a = pathOf(this),
++        b = pathOf(other);
++      if (a.root !== b.root) return 1 | 32 | 4;
++      let i = 0;
++      while (i < a.length && i < b.length && a[i] === b[i]) i++;
++      if (i === a.length) return 16 | 4; // `this` holds `other`
++      if (i === b.length) return 8 | 2;
++      return a[i] < b[i] ? 4 : 2;
++    }
+     remove() {
+       if (this.parentNode) splice(this.parentNode, this._i, 1, []);
+     }
+@@ -165,8 +176,10 @@
+       return null;
+     }
+     querySelectorAll(selector) {
+-      const test = compile(String(selector)),
+-        all = this._all(),
++      const test = compile(String(selector));
++      // Reading a CFI asks each element on its way for descendants with one of two rare attributes.
++      if (test.needs && !test.needs.some((name) => this._doc._names.has(name))) return [];
++      const all = this._all(),
+         scope = this.nodeType === 9 ? this.documentElement : this,
+         out = [];
+       for (let i = 0; i < all.length; i++) if (test(all[i], scope)) out.push(all[i]);
+@@ -181,6 +194,14 @@
+     }
+   }
+ 
++  // A node's place in its tree: its index in its parent, from the root down.
++  function pathOf(node) {
++    const path = [];
++    for (; node.parentNode; node = node.parentNode) path.unshift(node._i);
++    path.root = node;
++    return path;
++  }
++
+   // Replaces `count` children of `parent` from `index` with `nodes` (taken from where they were).
+   function splice(parent, index, count, nodes) {
+     for (const k of nodes) if (k.parentNode && k.parentNode !== parent) k.remove();
+@@ -205,6 +226,9 @@
+     if (!test) {
+       const tests = scan(selector, ',').map(([s]) => compileComplex(s));
+       test = tests.length === 1 ? tests[0] : (e, scope) => tests.some((t) => t(e, scope));
++      // `needs`: attributes without any of which nothing matches (`[a]`, `[a], [b]`).
++      const names = scan(selector, ',').map(([s]) => /^\[([\w-]+)\]$/.exec(s)?.[1]);
++      if (names.length && names.every(Boolean)) test.needs = names;
+       compiled.set(selector, test);
+     }
+     return test;
+@@ -405,7 +429,8 @@
+     setAttribute(name, value) {
+       const a = this._attr(name);
+       if (a) a.value = String(value);
+-      else
++      else {
++        this._doc._names.add(name);
+         this._attrs.push({
+           name,
+           prefix: null,
+@@ -413,6 +438,7 @@
+           namespaceURI: null,
+           value: String(value),
+         });
++      }
+     }
+     setAttributeNS(ns, qname, value) {
+       const i = qname.indexOf(':');
+@@ -423,8 +449,10 @@
+         return;
+       }
+       const prefix = i < 0 ? (ns ? this.lookupPrefix(ns) : null) : qname.slice(0, i);
++      const name = prefix ? `${prefix}:${local}` : local;
++      this._doc._names.add(name);
+       this._attrs.push({
+-        name: prefix ? `${prefix}:${local}` : local,
++        name,
+         prefix,
+         localName: local,
+         namespaceURI: ns || null,
+@@ -458,6 +486,7 @@
+       super(9, null, null, false);
+       this.contentType = contentType;
+       this._v = 0; // bumped by every change of the tree's shape
++      this._names = new Set(); // every attribute name in it
+     }
+     get documentElement() {
+       return this._kids[0] ?? null;
+@@ -486,12 +515,36 @@
+     createRange() {
+       return new XRange(this);
+     }
++    createTreeWalker(root, whatToShow = 0xffffffff) {
++      return new XTreeWalker(root, whatToShow);
++    }
+     get nodeName() {
+       return '#document';
+     }
+   }
+ 
+-  // A range's boundary points, as foliate-js's CFI code (fromRange, toRange) sets and reads them.
++  // Forward only, with no filter: how foliate-js's progress.js reads a chapter's text.
++  class XTreeWalker {
++    constructor(root, whatToShow) {
++      this.root = this.currentNode = root;
++      this.whatToShow = whatToShow;
++    }
++    nextNode() {
++      let node = this.currentNode;
++      for (;;) {
++        let next = node.childNodes[0];
++        for (let t = node; !next; t = t.parentNode) {
++          if (!t || t === this.root) return null;
++          next = t.nextSibling;
++        }
++        node = next;
++        if (this.whatToShow & (1 << (node.nodeType - 1))) return (this.currentNode = node);
++      }
++    }
++  }
++
++  // A range's boundary points, as foliate-js's CFI code (fromRange, toRange) sets and reads them,
++  // and what progress.js asks to place one in the chapter.
+   class XRange {
+     constructor(doc) {
+       this.startContainer = this.endContainer = doc;
+@@ -520,6 +573,35 @@
+     setEndAfter(node) {
+       this.setEnd(node.parentNode, node._i + 1);
+     }
++    selectNodeContents(node) {
++      this.setStart(node, 0);
++      this.setEnd(node, node.nodeType === 3 ? node.data.length : node.childNodes.length);
++    }
++    cloneRange() {
++      return Object.assign(new XRange(), this);
++    }
++    collapse(toStart) {
++      if (toStart) this.setEnd(this.startContainer, this.startOffset);
++      else this.setStart(this.endContainer, this.endOffset);
++    }
++    // -1, 0 or 1 as the point comes before, in or after the range.
++    comparePoint(node, offset) {
++      if (pointOrder(node, offset, this.startContainer, this.startOffset) < 0) return -1;
++      return pointOrder(node, offset, this.endContainer, this.endOffset) > 0 ? 1 : 0;
++    }
++  }
++  // foliate-js tells a range from an element by `instanceof Range`.
++  if (globalThis.Range) Object.setPrototypeOf(XRange.prototype, Range.prototype);
++  // Which of two points comes first, as their paths compare: -1, 0 or 1.
++  function pointOrder(na, oa, nb, ob) {
++    const a = pathOf(na),
++      b = pathOf(nb);
++    a.push(oa);
++    b.push(ob);
++    for (let i = 0; i < a.length && i < b.length; i++)
++      if (a[i] !== b[i]) return a[i] < b[i] ? -1 : 1;
++    // A child sits after the point in front of it.
++    return a.length === b.length ? 0 : a.length < b.length ? -1 : 1;
+   }
+ 
+   // Groups: 1 comment, 2 CDATA, 3 processing instruction, 4 doctype, 5 end tag, 6-8 start tag
+@@ -572,6 +654,7 @@
+             const prefix = i < 0 ? null : name.slice(0, i);
+             const localName = i < 0 ? name : name.slice(i + 1);
+             attrs.push({ name, prefix, localName, namespaceURI: null, value });
++            doc._names.add(name);
+             if (name === 'xmlns' || prefix === 'xmlns') {
+               if (elScope === scope) elScope = Object.create(scope);
+               elScope[prefix ? localName : ''] = value;
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/fonts.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/fonts.rs
 index d309116..15ba6c9 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/fonts.rs
@@ -1277,7 +2053,7 @@ index d309116..15ba6c9 100644
      let read = std::env::var("BLITZ_FONTS_READ").is_ok_and(|v| v == "1");
      let mut collection = Collection::new(CollectionOptions {
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs
-index 34a58f5..2c9d7d9 100644
+index 34a58f5..173e115 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/lib.rs
 @@ -14,7 +14,10 @@ mod display;
@@ -1291,7 +2067,21 @@ index 34a58f5..2c9d7d9 100644
  
  pub use net::http_agent;
  
-@@ -94,6 +97,8 @@ pub(crate) enum Message {
+@@ -91,9 +94,22 @@ pub(crate) enum Message {
+         x: f32,
+         y: f32,
+     },
++    /// The pointer that is down is none of the page's.
++    #[cfg_attr(not(feature = "window"), allow(dead_code))]
++    PointerCancel {
++        webview: u32,
++    },
++    /// Whether the next press is a pen's.
++    #[cfg_attr(not(feature = "window"), allow(dead_code))]
++    Pen {
++        webview: u32,
++        pen: bool,
++    },
      /// An `EventLoopProxy` user event; the loop downcasts it to its `T`.
      UserEvent(Box<dyn Any + Send>),
      Exit(i32),
@@ -1300,7 +2090,7 @@ index 34a58f5..2c9d7d9 100644
  }
  
  struct Window {
-@@ -103,10 +108,14 @@ struct Window {
+@@ -103,10 +119,14 @@ struct Window {
      visible: Arc<AtomicBool>,
  }
  
@@ -1315,7 +2105,7 @@ index 34a58f5..2c9d7d9 100644
      shortcuts: Arc<Mutex<ShortcutMap>>,
      run_tx: Sender<Message>,
      main_thread_id: std::thread::ThreadId,
-@@ -860,6 +869,8 @@ impl<T: UserEvent> WindowDispatch<T> for BlitzWindowDispatcher {
+@@ -860,6 +880,8 @@ impl<T: UserEvent> WindowDispatch<T> for BlitzWindowDispatcher {
      }
  
      fn on_window_event<F: Fn(&WindowEvent) + Send + 'static>(&self, f: F) -> WindowEventId {
@@ -1324,7 +2114,7 @@ index 34a58f5..2c9d7d9 100644
          self.context.next_window_event_id()
      }
  
-@@ -1279,6 +1290,7 @@ impl BlitzRuntime {
+@@ -1279,6 +1301,7 @@ impl BlitzRuntime {
          let context = RuntimeContext {
              is_running: is_running.clone(),
              windows: Default::default(),
@@ -1332,7 +2122,7 @@ index 34a58f5..2c9d7d9 100644
              shortcuts: Default::default(),
              run_tx: tx,
              main_thread_id: std::thread::current().id(),
-@@ -1418,6 +1430,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+@@ -1418,6 +1441,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
          self.is_running.store(true, Ordering::Relaxed);
          callback(RunEvent::Ready);
          let windows = self.context.windows.clone();
@@ -1340,7 +2130,7 @@ index 34a58f5..2c9d7d9 100644
          let with_webview = |id: u32, f: &mut dyn FnMut(&mut webview::BlitzWebview)| {
              for w in windows.borrow_mut().values_mut() {
                  if let Some(wv) = w.webviews.iter_mut().find(|wv| wv.id == id) {
-@@ -1431,6 +1444,24 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+@@ -1431,6 +1455,24 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
              callback(RunEvent::ExitRequested { code, tx });
              !matches!(rx.try_recv(), Ok(ExitRequestedEventAction::Prevent))
          };
@@ -1365,7 +2155,7 @@ index 34a58f5..2c9d7d9 100644
          'outer: loop {
              let deadline = windows
                  .borrow()
-@@ -1456,7 +1487,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+@@ -1456,7 +1498,7 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
                  messages.len(),
                  Instant::now(),
              );
@@ -1374,7 +2164,20 @@ index 34a58f5..2c9d7d9 100644
                  match m {
                      Message::Task(task) => task(),
                      Message::Eval { webview, script } => {
-@@ -1494,22 +1525,21 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+@@ -1484,6 +1526,12 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+                     Message::PointerMove { webview, x, y } => {
+                         with_webview(webview, &mut |wv| wv.pointer_move(x, y))
+                     }
++                    Message::PointerCancel { webview } => {
++                        with_webview(webview, &mut |wv| wv.pointer_cancel())
++                    }
++                    Message::Pen { webview, pen } => {
++                        with_webview(webview, &mut |wv| wv.finger = u64::from(pen))
++                    }
+                     Message::UserEvent(event) => {
+                         if let Ok(event) = event.downcast::<T>() {
+                             callback(RunEvent::UserEvent(*event));
+@@ -1494,22 +1542,21 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
                              break 'outer;
                          }
                      }
@@ -1409,7 +2212,7 @@ index 34a58f5..2c9d7d9 100644
                      Message::DestroyWindow(id) => {
                          let removed = windows.borrow_mut().remove(&id).is_some();
                          if removed && windows.borrow().is_empty() && exit_check(&mut callback, None)
-@@ -1537,6 +1567,9 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
+@@ -1537,6 +1584,9 @@ impl<T: UserEvent> Runtime<T> for BlitzRuntime {
              }
              callback(RunEvent::MainEventsCleared);
          }
@@ -1419,7 +2222,7 @@ index 34a58f5..2c9d7d9 100644
          callback(RunEvent::Exit);
      }
  
-@@ -1568,3 +1601,49 @@ mod tests {
+@@ -1568,3 +1618,49 @@ mod tests {
          assert_eq!(runtime.context.windows.borrow().len(), 0);
      }
  }
@@ -1487,10 +2290,10 @@ index 05a0f47..2a76c66 100644
      }
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/qtfb.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/qtfb.rs
 new file mode 100644
-index 0000000..5b592c8
+index 0000000..0998576
 --- /dev/null
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/qtfb.rs
-@@ -0,0 +1,745 @@
+@@ -0,0 +1,837 @@
 +//! `BLITZ_TAURI_WINDOW=qtfb` (Linux): shows the frames in a window of AppLoad, the app launcher
 +//! many reMarkable tablets run, and takes its touches, pen and buttons. AppLoad starts an app with
 +//! the window's number in `QTFB_KEY`; over a Unix socket the app names that window, gets shared
@@ -1500,8 +2303,13 @@ index 0000000..5b592c8
 +//!
 +//! E-ink keeps a shadow of what it showed until a full refresh, and AppLoad asks for none when a
 +//! window goes: covers stayed on the tablet's own screens. So the window is wiped (white, then a
-+//! full refresh) before the app ends, and when AppLoad's bar is pulled down: its close button takes
-+//! the window away before the app hears of it.
++//! full refresh) before the app ends. The close button in AppLoad's own bar takes the window away
++//! before the app hears of it, so nothing is wiped then: a touch with five fingers clears the screen.
++//!
++//! AppLoad 0.6.0 runs inside the tablet's own interface, and takes a window down from two threads:
++//! one sees the connection end, the other sees the process end. When both come at once, one of them
++//! may use the window after the other freed it, and the interface goes down with it. A finger on the
++//! window at that moment is as bad. So the app lets the fingers lift, hangs up, and ends only later.
 +//!
 +//! Messages are C structs in native byte order: a type byte, then a union aligned to its widest
 +//! member (4 bytes from the app; from AppLoad a `size_t`).
@@ -1509,8 +2317,8 @@ index 0000000..5b592c8
 +use std::io;
 +use std::mem::{size_of, zeroed};
 +use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
-+use std::sync::atomic::{AtomicI32, AtomicPtr, Ordering};
-+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
++use std::sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU64, Ordering};
++use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 +use std::time::{Duration, Instant};
 +
 +use blitz_qjs_script::eline;
@@ -1567,20 +2375,46 @@ index 0000000..5b592c8
 +/// A connection to AppLoad's window.
 +pub(crate) struct Qtfb {
 +    socket: OwnedFd,
-+    pixels: Mutex<Pixels>,
-+    /// The page is to come back from behind the wiped window.
-+    back: Condvar,
-+    /// `pixels.shared`, for `wipe`.
++    /// AppLoad's memory.
++    pixels: Mutex<MmapMut>,
++    /// `pixels`, for `wipe`.
 +    start: AtomicPtr<u8>,
 +    w: usize,
 +    h: usize,
++    touch: Touch,
 +}
 +
-+struct Pixels {
-+    /// AppLoad's memory.
-+    shared: MmapMut,
-+    /// The page while the window is wiped for AppLoad's bar.
-+    behind: Option<Vec<u8>>,
++/// What `let_go` needs to know of the fingers and the pen on the window.
++struct Touch {
++    since: Instant,
++    /// When AppLoad last told of one, in milliseconds after `since`.
++    heard: AtomicU64,
++    down: AtomicBool,
++}
++
++impl Touch {
++    fn new() -> Self {
++        Self {
++            since: Instant::now(),
++            heard: AtomicU64::new(0),
++            down: AtomicBool::new(false),
++        }
++    }
++
++    fn ms(&self) -> u64 {
++        self.since.elapsed().as_millis() as u64
++    }
++
++    fn hear(&self, kind: i32) {
++        self.heard.store(self.ms(), Ordering::Relaxed);
++        self.down.store(kind & 0xf != 1, Ordering::Relaxed);
++    }
++
++    /// Whether nothing touches the window, nor did a moment ago.
++    fn over(&self) -> bool {
++        !self.down.load(Ordering::Relaxed)
++            && self.ms().saturating_sub(self.heard.load(Ordering::Relaxed)) >= LIFTED
++    }
 +}
 +
 +/// The app's window, for `leave`.
@@ -1591,10 +2425,12 @@ index 0000000..5b592c8
 +const WHITE: Duration = Duration::from_millis(400);
 +/// What a full refresh takes. AppLoad drops the window, and the refresh with it, once the app ends.
 +const REFRESH: Duration = Duration::from_millis(1200);
-+/// AppLoad's bar goes by itself after 3 seconds.
-+const BAR: Duration = Duration::from_millis(3500);
-+/// A pull down that AppLoad took over may never be reported as lifted: this much silence ends it.
-+const LIFTED: Duration = Duration::from_millis(250);
++/// Milliseconds without a touch before the app hangs up, and how long it waits for them: a finger
++/// may rest there, or its release may be lost.
++const LIFTED: u64 = 300;
++const LIFT: Duration = Duration::from_secs(3);
++/// What AppLoad gets to take the window down before it sees the process end.
++const GONE: Duration = Duration::from_millis(700);
 +
 +impl Qtfb {
 +    pub fn open(w: u16, h: u16) -> Result<Arc<Self>, Box<dyn std::error::Error>> {
@@ -1634,28 +2470,19 @@ index 0000000..5b592c8
 +        Ok(Self {
 +            socket,
 +            start: AtomicPtr::new(shared.as_mut_ptr()),
-+            pixels: Mutex::new(Pixels {
-+                shared,
-+                behind: None,
-+            }),
-+            back: Condvar::new(),
++            pixels: Mutex::new(shared),
 +            w,
 +            h,
++            touch: Touch::new(),
 +        })
 +    }
 +
 +    /// Copies a box of `rows` (the window's pixels) to AppLoad and has it refreshed.
 +    pub fn put(&self, rows: &[u8], (x0, y0, x1, y1): Rect) -> io::Result<()> {
 +        let mut pixels = self.pixels();
-+        let wiped = pixels.behind.is_some();
-+        let Pixels { shared, behind } = &mut *pixels;
-+        let to = behind.as_deref_mut().unwrap_or(shared);
 +        for y in y0..y1 {
 +            let span = (y * self.w + x0) * 4..(y * self.w + x1) * 4;
-+            to[span.clone()].copy_from_slice(&rows[span]);
-+        }
-+        if wiped {
-+            return Ok(());
++            pixels[span.clone()].copy_from_slice(&rows[span]);
 +        }
 +        let [x, y, w, h] = [x0, y0, x1 - x0, y1 - y0].map(|v| v as i32);
 +        send(
@@ -1664,7 +2491,7 @@ index 0000000..5b592c8
 +        )
 +    }
 +
-+    fn pixels(&self) -> MutexGuard<'_, Pixels> {
++    fn pixels(&self) -> MutexGuard<'_, MmapMut> {
 +        self.pixels.lock().unwrap_or_else(PoisonError::into_inner)
 +    }
 +
@@ -1688,54 +2515,27 @@ index 0000000..5b592c8
 +        std::thread::sleep(REFRESH);
 +    }
 +
++    /// Hangs up, and gives AppLoad time to take the window down. Also called from a signal handler.
++    fn hang_up(&self) {
++        // SAFETY: shutdown is async-signal-safe.
++        unsafe { libc::shutdown(self.socket.as_raw_fd(), libc::SHUT_RDWR) };
++        std::thread::sleep(GONE);
++    }
++
++    fn let_go(&self) {
++        let start = Instant::now();
++        while !self.touch.over() && start.elapsed() < LIFT {
++            std::thread::sleep(Duration::from_millis(20));
++        }
++        self.hang_up();
++    }
++
 +    fn whiten(&self) {
 +        let start = self.start.load(Ordering::Relaxed);
 +        // SAFETY: `WINDOW` keeps the memory mapped, and `connect` checked its size; the bytes of a
 +        // frame being copied there at this moment are as good as white ones.
 +        unsafe { std::ptr::write_bytes(start, 0xff, self.w * self.h * 4) };
 +        self.update_all();
-+    }
-+
-+    /// Wipes the window while AppLoad's bar shows. The page comes back when the bar is gone, or at
-+    /// a touch (`page_back`).
-+    fn wipe_for_bar(self: &Arc<Self>) {
-+        let until = Instant::now() + BAR;
-+        {
-+            let mut pixels = self.pixels();
-+            if pixels.behind.is_some() {
-+                return;
-+            }
-+            pixels.behind = Some(pixels.shared.to_vec());
-+            self.whiten();
-+        }
-+        let q = self.clone();
-+        std::thread::spawn(move || {
-+            std::thread::sleep(WHITE);
-+            if q.pixels().behind.is_some() {
-+                q.send(REQUEST_FULL_REFRESH, &[]);
-+            }
-+            let left = until.saturating_duration_since(Instant::now());
-+            let (mut pixels, _) = q
-+                .back
-+                .wait_timeout_while(q.pixels(), left, |p| p.behind.is_some())
-+                .unwrap_or_else(PoisonError::into_inner);
-+            if let Some(page) = pixels.behind.take() {
-+                pixels.shared[..page.len()].copy_from_slice(&page);
-+                q.update_all();
-+            }
-+        });
-+    }
-+
-+    /// Whether the page was behind a wiped window, from where it is back now.
-+    fn page_back(&self) -> bool {
-+        let mut pixels = self.pixels();
-+        let Some(page) = pixels.behind.take() else {
-+            return false;
-+        };
-+        pixels.shared[..page.len()].copy_from_slice(&page);
-+        self.update_all();
-+        self.back.notify_all();
-+        true
 +    }
 +
 +    /// Hands AppLoad's input to `on_input` on a thread, and `Close` once AppLoad hangs up.
@@ -1749,22 +2549,16 @@ index 0000000..5b592c8
 +            let mut pointer = Pointer::new(w, h);
 +            let mut m = [0; FROM_SERVER];
 +            loop {
-+                if pointer.pulled && (pointer.down.is_none() || !readable(&socket, LIFTED)) {
-+                    pointer.pulled = false;
-+                    q.wipe_for_bar();
-+                }
 +                let Ok(n @ 1..) = recv(&socket, &mut m) else {
 +                    break;
 +                };
 +                if m[0] == USER_INPUT && n >= AT + 20 {
 +                    let event = [0, 4, 8, 12].map(|o| int(&m, AT + o));
-+                    let now = Instant::now();
-+                    // a touch on the wiped window brings the page back, and does nothing on it
-+                    if event[0] & 0xf == 0 && q.page_back() {
-+                        pointer.leave_out(event, now);
-+                    } else {
-+                        pointer.input(event, now, &on_input);
++                    if matches!(event[0] & !0xf, 0x10 | 0x20) {
++                        q.touch.hear(event[0]);
 +                    }
++                    let now = Instant::now();
++                    pointer.input(event, now, &on_input);
 +                }
 +            }
 +            on_input(Input::Close);
@@ -1772,12 +2566,11 @@ index 0000000..5b592c8
 +    }
 +}
 +
-+/// Wipes the window before the app ends, if it is still there and not wiped already.
++/// Wipes the window and gives it back before the app ends.
 +pub(crate) fn leave() {
-+    if let Some(q) = WINDOW.get()
-+        && q.pixels().behind.is_none()
-+    {
++    if let Some(q) = WINDOW.get() {
 +        q.wipe();
++        q.let_go();
 +    }
 +}
 +
@@ -1786,6 +2579,7 @@ index 0000000..5b592c8
 +    extern "C" fn crashed(signal: libc::c_int) {
 +        if let Some(q) = WINDOW.get() {
 +            q.wipe();
++            q.hang_up();
 +        }
 +        // SAFETY: the handler is gone (SA_RESETHAND), so this ends the app once it returns.
 +        unsafe { libc::raise(signal) };
@@ -1844,12 +2638,17 @@ index 0000000..5b592c8
 +}
 +
 +/// Follows one finger, or the pen: the page takes a single pointer, so whatever touches the
-+/// screen while one is down (a palm, a second finger) is left out until it lifts.
++/// screen while one is down (a palm, a second finger) is left out until it lifts. So is the hand
++/// that holds the pen, which may touch the screen just after the pen has left it.
 +struct Pointer {
 +    size: (f32, f32),
 +    down: Option<Held>,
-+    /// AppLoad's bar was pulled down; `listen` sets it back.
-+    pulled: bool,
++    /// When the pen was last heard of.
++    pen: Option<Instant>,
++    /// The touches left out: number, place, and when last heard of.
++    out: Vec<(i32, (f32, f32), Instant)>,
++    /// Three fingers or more are on the screen, such as the five that have AppLoad refresh it: no tap.
++    many: bool,
 +}
 +
 +#[derive(Clone, Copy)]
@@ -1882,31 +2681,30 @@ index 0000000..5b592c8
 +/// reach the page again.
 +const SILENT: Duration = Duration::from_secs(1);
 +
++/// A touch this soon after the pen is the hand that holds it. The tablet tells of that hand only
++/// once the pen is away from the screen, and its touch closed the menu of the text just selected.
++const HAND: Duration = Duration::from_secs(1);
++
 +impl Pointer {
 +    fn new(w: u16, h: u16) -> Self {
 +        Self {
 +            size: (f32::from(w), f32::from(h)),
 +            down: None,
-+            pulled: false,
-+        }
-+    }
-+
-+    /// Takes a press that isn't the page's: it hears nothing of that finger.
-+    fn leave_out(&mut self, [kind, id, x, y]: [i32; 4], now: Instant) {
-+        if matches!(kind & !0xf, 0x10 | 0x20) {
-+            self.down = Some(Held {
-+                who: (kind & !0xf, id),
-+                at: (x as f32, y as f32),
-+                heard: now,
-+                stage: Stage::AppLoads,
-+            });
++            pen: None,
++            out: Vec::new(),
++            many: false,
 +        }
 +    }
 +
 +    fn input(&mut self, [kind, id, x, y]: [i32; 4], now: Instant, on_input: &impl Fn(Input)) {
 +        // 0x10 touch, 0x20 pen, 0x30 button, 0x40 AppLoad's keyboard; low bits: press, release, move
 +        let (source, action) = (kind & !0xf, kind & 0xf);
-+        let send = |(x, y): (f32, f32), down| on_input(Input::Pointer { x, y, down });
++        let send = |(x, y): (f32, f32), down| {
++            if down {
++                on_input(Input::Pen(source == 0x20));
++            }
++            on_input(Input::Pointer { x, y, down });
++        };
 +        if matches!(source, 0x30 | 0x40) {
 +            // a click there would end the drag of a finger that is down
 +            if action == 0
@@ -1926,6 +2724,20 @@ index 0000000..5b592c8
 +        let (who, at) = ((source, id), (x as f32, y as f32));
 +        // a finger that slid off the window is reported at 0, 0
 +        let off = (x, y) == (0, 0);
++        if source == 0x20 {
++            // the pen takes over from a hand that lay there first
++            if action == 0
++                && let Some(d) = self.down.take_if(|d| d.who.0 == 0x10)
++            {
++                self.leave_out(d.who.1, d.at, now);
++                if d.stage == Stage::Down {
++                    on_input(Input::Cancel);
++                }
++            }
++            self.pen = Some(now);
++        } else if self.is_out(action, id, at, now) {
++            return;
++        }
 +        match (action, &mut self.down) {
 +            // AppLoad 0.6.0 sends a resting finger as pressed again when another one moves
 +            (0, Some(d)) if d.who == who && d.at == at => d.heard = now,
@@ -1970,7 +2782,6 @@ index 0000000..5b592c8
 +                    }
 +                    if down >= right {
 +                        d.stage = Stage::AppLoads;
-+                        self.pulled = true;
 +                        return;
 +                    }
 +                    d.stage = Stage::Down;
@@ -1979,7 +2790,57 @@ index 0000000..5b592c8
 +                d.at = at;
 +                on_input(Input::Move { x: at.0, y: at.1 });
 +            }
++            // a press while another finger is down
++            (0, _) if source == 0x10 => {
++                self.leave_out(id, at, now);
++                if self.out.iter().filter(|o| now - o.2 <= SILENT).count() > 1
++                    && let Some(d) = self.down.take_if(|d| d.who.0 == 0x10)
++                {
++                    self.many = true;
++                    self.leave_out(d.who.1, d.at, now);
++                    if d.stage == Stage::Down {
++                        on_input(Input::Cancel);
++                    }
++                }
++            }
 +            _ => {}
++        }
++    }
++
++    fn leave_out(&mut self, id: i32, at: (f32, f32), now: Instant) {
++        self.out.retain(|o| o.0 != id);
++        self.out.push((id, at, now));
++    }
++
++    /// Whether the page isn't told of this touch: it is one left out, or is from now on.
++    fn is_out(&mut self, action: i32, id: i32, at: (f32, f32), now: Instant) -> bool {
++        let known = self.out.iter().position(|o| o.0 == id);
++        match (action, known) {
++            (1, Some(i)) => {
++                self.out.remove(i);
++                self.many &= !self.out.is_empty();
++                true
++            }
++            (0, Some(i)) if now - self.out[i].2 > SILENT && self.out[i].1 != at => {
++                // its release was lost: this is another touch
++                self.out.remove(i);
++                self.is_out(action, id, at, now)
++            }
++            (_, Some(i)) => {
++                self.out[i].1 = at;
++                self.out[i].2 = now;
++                true
++            }
++            (0, None) => {
++                // releases may be lost, so none that has been silent keeps the others out
++                self.many &= self.out.iter().any(|o| now - o.2 <= SILENT);
++                let hand = self.down.is_none() && self.pen.is_some_and(|t| now - t < HAND);
++                if hand || self.many {
++                    self.leave_out(id, at, now);
++                }
++                hand || self.many
++            }
++            _ => false,
 +        }
 +    }
 +}
@@ -2036,17 +2897,6 @@ index 0000000..5b592c8
 +    Ok(())
 +}
 +
-+/// Whether a message is there within `wait`.
-+fn readable(socket: &OwnedFd, wait: Duration) -> bool {
-+    let mut poll = libc::pollfd {
-+        fd: socket.as_raw_fd(),
-+        events: libc::POLLIN,
-+        revents: 0,
-+    };
-+    // SAFETY: one descriptor, which outlives the call.
-+    unsafe { libc::poll(&raw mut poll, 1, wait.as_millis() as i32) != 0 }
-+}
-+
 +/// One message; 0 when AppLoad hung up.
 +fn recv(socket: &OwnedFd, m: &mut [u8]) -> io::Result<usize> {
 +    loop {
@@ -2083,7 +2933,9 @@ index 0000000..5b592c8
 +            }
 +            pointer.input([kind, id, x, y], now, &|i| seen.borrow_mut().push(i));
 +        }
-+        seen.into_inner()
++        let mut seen = seen.into_inner();
++        seen.retain(|i| !matches!(i, Input::Pen(_)));
++        seen
 +    }
 +
 +    fn at(x: f32, y: f32, down: bool) -> Input {
@@ -2169,6 +3021,60 @@ index 0000000..5b592c8
 +        );
 +    }
 +
++    // The tablet tells of the hand on the screen once the pen is away: it is no tap, nor a swipe.
++    #[test]
++    fn the_hand_that_holds_the_pen_is_left_out() {
++        let pen = [(0x20, 0, 100, 300), (0x21, 0, 300, 300)];
++        let hand = [
++            (0x10, 4, 900, 900),
++            (0x12, 4, 930, 910),
++            (0x11, 4, 930, 910),
++        ];
++        let page = [at(100.0, 300.0, true), at(300.0, 300.0, false)];
++        assert_eq!(inputs(&[&pen[..], &hand].concat()), page);
++        // two seconds later a finger is a finger again
++        let seen = inputs(&[&pen[..], &[(WAIT, 0, 0, 0)], &hand].concat());
++        assert_eq!(seen.len(), 5, "{seen:?}");
++        // one that came with the hand is left out for as long as it stays
++        let stays = [
++            (0x10, 4, 900, 900),
++            (WAIT, 0, 0, 0),
++            (0x12, 4, 930, 910),
++            (0x11, 4, 930, 910),
++        ];
++        assert_eq!(inputs(&[&pen[..], &stays].concat()), page);
++    }
++
++    #[test]
++    fn the_pen_takes_over_from_a_hand_that_lay_there_first() {
++        assert_eq!(
++            inputs(&[
++                (0x10, 4, 900, 900),
++                (0x20, 0, 100, 300),
++                (0x11, 4, 900, 900),
++                (0x21, 0, 300, 300)
++            ]),
++            [
++                at(900.0, 900.0, true),
++                Input::Cancel,
++                at(100.0, 300.0, true),
++                at(300.0, 300.0, false)
++            ]
++        );
++    }
++
++    // AppLoad refreshes the whole screen for it; the page took the first finger for a tap.
++    #[test]
++    fn a_touch_with_five_fingers_is_no_tap() {
++        let fingers = |kind| (1..=5).map(move |i| (kind, i, 200 * i, 900));
++        let touch: Vec<_> = fingers(0x10).chain(fingers(0x11)).collect();
++        let seen = inputs(&touch);
++        assert_eq!(seen, [at(200.0, 900.0, true), Input::Cancel]);
++        // the next finger alone is a tap
++        let again = inputs(&[&touch[..], &[(0x10, 9, 50, 900), (0x11, 9, 50, 900)]].concat());
++        assert_eq!(again[2..], [at(50.0, 900.0, true), at(50.0, 900.0, false)]);
++    }
++
 +    // AppLoad 0.6.0 says nothing when a gesture of the tablet's takes the finger over.
 +    #[test]
 +    fn a_finger_never_lifted_makes_way_for_the_next() {
@@ -2194,17 +3100,6 @@ index 0000000..5b592c8
 +            ]),
 +            []
 +        );
-+    }
-+
-+    #[test]
-+    fn a_touch_that_brought_the_page_back_is_not_the_pages() {
-+        let mut pointer = Pointer::new(1620, 2160);
-+        let now = Instant::now();
-+        pointer.leave_out([0x10, 1, 1350, 1080], now);
-+        for event in [[0x12, 1, 1300, 1080], [0x11, 1, 1300, 1080]] {
-+            pointer.input(event, now, &|i| panic!("{i:?}"));
-+        }
-+        assert!(pointer.down.is_none() && !pointer.pulled);
 +    }
 +
 +    #[test]
@@ -2273,7 +3168,7 @@ index 833fee2..8e2e607 100644
 +  }
  })();
 diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
-index b74d074..14ad710 100644
+index b74d074..1b86273 100644
 --- a/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 +++ b/apps/readest-lite/crates/tauri-runtime-blitz/src/webview.rs
 @@ -223,6 +223,11 @@ struct OpState {
@@ -2288,7 +3183,23 @@ index b74d074..14ad710 100644
  }
  
  /// What the page's `fetch` number `id` gets: a response, or why it failed (a network error).
-@@ -330,7 +335,7 @@ pub(crate) struct BlitzWebview {
+@@ -304,6 +309,8 @@ pub(crate) struct BlitzWebview {
+     dirty_since: Option<Instant>,
+     /// Input arrived since the last turn: if it changed the page, paint before running timers.
+     input: bool,
++    /// Frames in a row that ResizeObserver callbacks held back by changing the page.
++    held: u32,
+     frames: u32,
+     out: Option<String>,
+     taps: VecDeque<String>,
+@@ -325,12 +332,14 @@ pub(crate) struct BlitzWebview {
+     /// BLITZ_TAURI_EVAL=file.js, evaluated once BLITZ_TAURI_EVAL_MS (default 5000) after navigate.
+     probe: Option<(Instant, String)>,
+     pointers: Arc<atomic_refcell::AtomicRefCell<Vec<BlitzPointerEvent>>>,
++    /// The number of the finger that is down, or was: 1 is the pen.
++    pub(crate) finger: u64,
+     /// The window's visibility (shared with it): a hidden window runs its page but paints nothing,
+     /// so an app with `"visible": false` shows its first frame when it calls `show()`.
      pub visible: Arc<std::sync::atomic::AtomicBool>,
      /// BLITZ_TAURI_WINDOW: frames shown in an X11 window, its input sent back as `Message::Pointer`.
      #[cfg(feature = "window")]
@@ -2297,10 +3208,12 @@ index b74d074..14ad710 100644
  }
  
  pub(crate) struct WebviewInit {
-@@ -395,10 +400,13 @@ impl BlitzWebview {
+@@ -395,10 +404,15 @@ impl BlitzWebview {
                          crate::display::Input::Move { x, y } => {
                              Message::PointerMove { webview, x, y }
                          }
++                        crate::display::Input::Pen(pen) => Message::Pen { webview, pen },
++                        crate::display::Input::Cancel => Message::PointerCancel { webview },
 +                        // A sync may still need Wi-Fi.
 +                        crate::display::Input::Close if crate::wifi::managed() => Message::CloseAll,
                          crate::display::Input::Close => Message::Exit(0),
@@ -2311,7 +3224,7 @@ index b74d074..14ad710 100644
          };
          Self {
              id: init.id,
-@@ -414,6 +422,10 @@ impl BlitzWebview {
+@@ -414,6 +428,10 @@ impl BlitzWebview {
                  tx: init.tx,
                  url: init.url,
                  data_dir: init.data_dir,
@@ -2322,7 +3235,23 @@ index b74d074..14ad710 100644
              }),
              init_scripts: init.init_scripts,
              page_load: init.page_load,
-@@ -464,10 +476,11 @@ impl BlitzWebview {
+@@ -426,6 +444,7 @@ impl BlitzWebview {
+             dirty: false,
+             restyled: false,
+             causes: String::new(),
++            held: 0,
+             dirty_since: None,
+             input: false,
+             frames: 0,
+@@ -444,6 +463,7 @@ impl BlitzWebview {
+             next_anim: None,
+             probe: None,
+             pointers: Default::default(),
++            finger: 0,
+             visible: Arc::new(std::sync::atomic::AtomicBool::new(true)),
+             #[cfg(feature = "window")]
+             display,
+@@ -464,10 +484,11 @@ impl BlitzWebview {
                  log::error!("webview {}: cannot load {url}", self.label);
                  Vec::new()
              });
@@ -2335,7 +3264,7 @@ index b74d074..14ad710 100644
          let config = DocumentConfig {
              base_url: Some(url.to_owned()),
              viewport: Some(Viewport::new(
-@@ -489,6 +502,9 @@ impl BlitzWebview {
+@@ -489,6 +510,9 @@ impl BlitzWebview {
          doc.eval(WEB_JS, "web.js");
          doc.eval(DOM_PARSER_JS, "dom-parser.js");
          doc.eval(INTL_JS, "intl.js");
@@ -2345,7 +3274,7 @@ index b74d074..14ad710 100644
          for (i, s) in self.init_scripts.iter().enumerate() {
              doc.eval(&s.script, &format!("init-{i}"));
          }
-@@ -575,6 +591,8 @@ impl BlitzWebview {
+@@ -575,6 +599,8 @@ impl BlitzWebview {
                  .filter(|&t| t > now),
              self.next_anim,
              self.probe.as_ref().map(|p| p.0),
@@ -2354,7 +3283,7 @@ index b74d074..14ad710 100644
          ]
          .into_iter()
          .flatten()
-@@ -583,20 +601,13 @@ impl BlitzWebview {
+@@ -583,22 +609,16 @@ impl BlitzWebview {
  
      /// One loop turn: resources, due timers, a due tap, then a paint if anything changed.
      pub fn tick(&mut self) {
@@ -2378,8 +3307,11 @@ index b74d074..14ad710 100644
 +        self.fetch(Duration::MAX);
          let t_net = t_ms();
          if std::mem::take(&mut self.input) {
++            self.held = 0;
              if self
-@@ -615,7 +626,7 @@ impl BlitzWebview {
+                 .redraw
+                 .0
+@@ -615,7 +635,7 @@ impl BlitzWebview {
                  && self.visible.load(std::sync::atomic::Ordering::Relaxed)
              {
                  let now = Instant::now();
@@ -2388,7 +3320,39 @@ index b74d074..14ad710 100644
                  if should_paint(Some(now), next_timer, true, now) {
                      self.paint();
                  }
-@@ -811,6 +822,8 @@ impl BlitzWebview {
+@@ -693,7 +713,7 @@ impl BlitzWebview {
+             for i in 1..=8 {
+                 let f = i as f32 / 8.0;
+                 let (x, y) = (ax + (bx - ax) * f, ay + (by - ay) * f);
+-                send_pointer(doc, &self.pointers, x, y, Touch::Move);
++                send_pointer(doc, &self.pointers, x, y, Touch::Move, 0);
+             }
+             self.taps.pop_front();
+             self.next_tap = Some(Instant::now() + Duration::from_millis(100));
+@@ -708,7 +728,7 @@ impl BlitzWebview {
+                 .and_then(point_of)
+         {
+             // The end of a `hold:`, not an input of its own.
+-            send_pointer(doc, &self.pointers, x, y, Touch::Up);
++            send_pointer(doc, &self.pointers, x, y, Touch::Up, 0);
+             self.taps.pop_front();
+             self.next_tap = None;
+             self.dirty = true;
+@@ -748,11 +768,11 @@ impl BlitzWebview {
+                 .map_or(0, |d| d.as_millis());
+             for _ in 0..n {
+                 for touch in [Touch::Down, Touch::Up] {
+-                    send_pointer(doc, &self.pointers, x, y, touch);
++                    send_pointer(doc, &self.pointers, x, y, touch, 0);
+                 }
+             }
+             if n == 0 {
+-                send_pointer(doc, &self.pointers, x, y, Touch::Down);
++                send_pointer(doc, &self.pointers, x, y, Touch::Down, 0);
+                 match drag_of(&step).and_then(|t| t.split_once('>')) {
+                     Some((_, to)) => {
+                         self.taps.push_front(format!("release:{to}"));
+@@ -811,6 +831,8 @@ impl BlitzWebview {
          if paint {
              self.paint();
          }
@@ -2397,7 +3361,7 @@ index b74d074..14ad710 100644
          // BLITZ_TAURI_TRACE_LOOP=1: turns over 5 ms, split into resources, timers and their jobs
          // (poll), input and a paint (whose own line follows); `forced_ms` is the part of the turn
          // spent on style and layout that JS read, `forced_n` the reads that did work.
-@@ -828,6 +841,33 @@ impl BlitzWebview {
+@@ -828,6 +850,33 @@ impl BlitzWebview {
          }
      }
  
@@ -2431,7 +3395,43 @@ index b74d074..14ad710 100644
      /// Pointer input from the display window at device pixels `x`, `y`. Repaints only if the page
      /// asks for it (a click that changes nothing paints nothing).
      #[cfg_attr(not(feature = "window"), allow(dead_code))]
-@@ -869,8 +909,42 @@ impl BlitzWebview {
+@@ -835,7 +884,14 @@ impl BlitzWebview {
+         let Some(doc) = self.doc.as_mut() else { return };
+         let t0 = t_ms();
+         let touch = if down { Touch::Down } else { Touch::Up };
+-        send_pointer(doc, &self.pointers, x / self.scale, y / self.scale, touch);
++        send_pointer(
++            doc,
++            &self.pointers,
++            x / self.scale,
++            y / self.scale,
++            touch,
++            self.finger,
++        );
+         self.input = true;
+         if std::env::var_os("BLITZ_TAURI_TRACE_LOOP").is_some() {
+             eline!(
+@@ -855,10 +911,19 @@ impl BlitzWebview {
+             x / self.scale,
+             y / self.scale,
+             Touch::Move,
++            self.finger,
+         );
+         self.input = true;
+     }
+ 
++    /// What is down was no touch of the page's: it ends with no click.
++    #[cfg_attr(not(feature = "window"), allow(dead_code))]
++    pub fn pointer_cancel(&mut self) {
++        let Some(doc) = self.doc.as_mut() else { return };
++        send_pointer(doc, &self.pointers, 0.0, 0.0, Touch::Cancel, self.finger);
++        self.input = true;
++    }
++
+     fn report_js(&mut self) {
+         let Some(doc) = self.doc.as_mut() else { return };
+         for e in doc.take_js_errors() {
+@@ -869,8 +934,42 @@ impl BlitzWebview {
          }
      }
  
@@ -2475,7 +3475,7 @@ index b74d074..14ad710 100644
          let t = Instant::now();
          doc.inner_mut().resolve(blitz_qjs_script::animation_time());
          let damaged = doc.inner_mut().take_damage();
-@@ -887,7 +961,7 @@ impl BlitzWebview {
+@@ -887,7 +986,7 @@ impl BlitzWebview {
                      );
                  }
                  self.after_frame();
@@ -2484,12 +3484,15 @@ index b74d074..14ad710 100644
              }
              cause(&mut self.causes, 's');
          }
-@@ -895,15 +969,27 @@ impl BlitzWebview {
+@@ -895,15 +994,37 @@ impl BlitzWebview {
          // ResizeObserver callbacks see the new layout, as in a browser between layout and paint.
          // If they changed the page, it is about to change again: paint once that settles (they
          // only fire on size changes, so this ends). If not, this layout is the frame's.
 -        if doc.call_global("__blitzAfterLayout", ()).unwrap_or(0.0) > 0.0 {
-+        let resized = doc.call_global("__blitzAfterLayout", ()).unwrap_or(0.0) > 0.0;
++        // A page can also go back and forth between two sizes without end. Then it is painted as
++        // it is, and the callbacks wait for the next touch or key.
++        let resized = self.held < HELD_AT_MOST
++            && doc.call_global("__blitzAfterLayout", ()).unwrap_or(0.0) > 0.0;
 +        // They may have queued timers and rAF callbacks, which the loop must wake for.
 +        doc.run_jobs();
 +        if resized {
@@ -2498,10 +3501,17 @@ index b74d074..14ad710 100644
                  |f: &std::sync::atomic::AtomicBool| f.load(std::sync::atomic::Ordering::Relaxed);
              if changed(&self.redraw.0) || changed(&self.redraw.1) {
 -                return;
++                self.held += 1;
++                if self.held == HELD_AT_MOST {
++                    eline!("[{}] the page doesn't settle on a size", self.label);
++                }
 +                return false;
              }
          }
 -        let Some(doc) = self.doc.as_mut() else { return };
++        if self.held < HELD_AT_MOST {
++            self.held = 0;
++        }
 +        // The images of what this frame shows, which are all files here, come with it. Left to the
 +        // next turn they would be a second refresh of the screen, after all the work the page has
 +        // queued by then (the library's covers, 0.7 s after its shelves).
@@ -2515,7 +3525,7 @@ index b74d074..14ad710 100644
          let layout_ms = t.elapsed().as_secs_f64() * 1000.0;
          // The frame's drawing commands. When they draw what the last frame's did, the page looks
          // as it did (a section preloaded out of sight, a style written where it doesn't show, the
-@@ -934,7 +1020,7 @@ impl BlitzWebview {
+@@ -934,7 +1055,7 @@ impl BlitzWebview {
              self.dirty = false;
              self.dirty_since = None;
              self.after_frame();
@@ -2524,7 +3534,7 @@ index b74d074..14ad710 100644
          }
          // Over the last frame, only where the commands changed (a spinner's turn: a box ~120 px
          // square of a Kindle's 1072×1448 screen, whose whole raster takes ~85 ms there).
-@@ -944,7 +1030,7 @@ impl BlitzWebview {
+@@ -944,7 +1065,7 @@ impl BlitzWebview {
                  let box_ =
                      crate::frame::changed(last, &commands, &mut |g| self.caches.glyph_box(g));
                  // and the pixels antialiasing touches around it
@@ -2533,7 +3543,7 @@ index b74d074..14ad710 100644
                  (s, r)
              }
              _ => (
-@@ -984,7 +1070,7 @@ impl BlitzWebview {
+@@ -984,7 +1105,7 @@ impl BlitzWebview {
          #[allow(unused_mut)]
          let mut sent = String::from("null");
          #[cfg(feature = "window")]
@@ -2542,7 +3552,7 @@ index b74d074..14ad710 100644
              let stride = surface.stride() as usize;
              let mut rect = None;
              if surface
-@@ -1056,6 +1142,7 @@ impl BlitzWebview {
+@@ -1056,6 +1177,7 @@ impl BlitzWebview {
          self.dirty_since = None;
          self.last_paint = Some(Instant::now());
          self.after_frame();
@@ -2550,7 +3560,7 @@ index b74d074..14ad710 100644
      }
  
      /// After a frame, painted or the same as the last: keep painting only while something
-@@ -1073,6 +1160,18 @@ impl BlitzWebview {
+@@ -1073,6 +1195,18 @@ impl BlitzWebview {
      }
  }
  
@@ -2569,17 +3579,60 @@ index b74d074..14ad710 100644
  /// Adds `c` to the causes of the coming frame (see `BlitzWebview::causes`).
  fn cause(causes: &mut String, c: char) {
      if !causes.contains(c) {
-@@ -1117,6 +1216,9 @@ enum Touch {
+@@ -1115,8 +1249,14 @@ enum Touch {
+     Down,
+     Move,
      Up,
++    Cancel,
  }
  
 +/// How long a frame waits for the images it shows.
 +const IMAGES_WITH_FRAME: Duration = Duration::from_millis(300);
++/// See `held`: pages that settle do so within a few layouts.
++const HELD_AT_MOST: u32 = 20;
 +
  /// How long a scripted `hold:` keeps its finger down: past Chromium's long-press time (500 ms).
  const HOLD_MS: u64 = 700;
  
-@@ -1374,6 +1476,23 @@ fn install_ops<'js>(ctx: &Ctx<'js>, st: Rc<OpState>, page: &Url) {
+@@ -1132,16 +1272,18 @@ fn point_of(s: &str) -> Option<(f32, f32)> {
+     Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+ }
+ 
+-/// A primary pointer down, moved or up at CSS pixels `x`, `y` (a finger, as on a touch screen).
++/// A primary pointer down, moved or up at CSS pixels `x`, `y` (a finger, as on a touch screen; the
++/// window's pen is number 1, as in bootstrap.js).
+ fn send_pointer(
+     doc: &mut QjsDocument,
+     pointers: &Arc<atomic_refcell::AtomicRefCell<Vec<BlitzPointerEvent>>>,
+     x: f32,
+     y: f32,
+     touch: Touch,
++    finger: u64,
+ ) {
+     let p = BlitzPointerEvent {
+-        id: BlitzPointerId::Finger(0),
++        id: BlitzPointerId::Finger(finger),
+         is_primary: true,
+         coords: PointerCoords {
+             page_x: x,
+@@ -1152,7 +1294,7 @@ fn send_pointer(
+             client_y: y,
+         },
+         button: MouseEventButton::Main,
+-        buttons: if touch == Touch::Up {
++        buttons: if matches!(touch, Touch::Up | Touch::Cancel) {
+             MouseEventButtons::None
+         } else {
+             MouseEventButtons::Primary
+@@ -1166,6 +1308,7 @@ fn send_pointer(
+         Touch::Down => UiEvent::PointerDown(p),
+         Touch::Move => UiEvent::PointerMove(p),
+         Touch::Up => UiEvent::PointerUp(p),
++        Touch::Cancel => UiEvent::PointerCancel(p),
+     });
+ }
+ 
+@@ -1374,6 +1517,27 @@ fn install_ops<'js>(ctx: &Ctx<'js>, st: Rc<OpState>, page: &Url) {
          }
      });
  
@@ -2594,6 +3647,10 @@ index b74d074..14ad710 100644
 +                s.screen_done.set(false);
 +                d.show_kept();
 +            }
++            "hold" => {
++                s.screen_done.set(false);
++                d.hold();
++            }
 +            "done" => s.screen_done.set(d.showing_kept()),
 +            _ => {}
 +        });
@@ -2603,7 +3660,7 @@ index b74d074..14ad710 100644
      let s = st;
      op!("fetch", move |id: u32,
                         url: String,
-@@ -1460,6 +1579,10 @@ mod tests {
+@@ -1460,6 +1624,10 @@ mod tests {
              tx,
              url: Arc::new(Mutex::new(url.to_string())),
              data_dir: data_dir.map(Into::into),
@@ -2614,7 +3671,7 @@ index b74d074..14ad710 100644
          });
          // At the app's URL, as a page is (fetch resolves against it).
          let config = DocumentConfig {
-@@ -1947,6 +2070,23 @@ mod tests {
+@@ -1947,6 +2115,23 @@ mod tests {
          assert_eq!(painted, [Some("start".into()), Some("shown".into())]);
      }
  
@@ -3318,6 +4375,276 @@ index 0000000..334960f
 +        assert_eq!(flight_sign("", &dir), None);
 +    }
 +}
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/tests/floats.rs b/apps/readest-lite/crates/tauri-runtime-blitz/tests/floats.rs
+index 5b74f25..c52727d 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/tests/floats.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/tests/floats.rs
+@@ -7,14 +7,21 @@ use blitz_qjs_script::QjsDocument;
+ use blitz_traits::shell::{ColorScheme, Viewport};
+ 
+ fn run(body: &str, script: &str) -> Vec<String> {
+-    let html = format!("<!DOCTYPE html><html style='margin:0'><body style='margin:0'>{body}</body></html>");
++    let html = format!(
++        "<!DOCTYPE html><html style='margin:0'><body style='margin:0'>{body}</body></html>"
++    );
+     let config = DocumentConfig {
+         viewport: Some(Viewport::new(400, 300, 1.0, ColorScheme::Light)),
+         ..DocumentConfig::default()
+     };
+     let mut doc = QjsDocument::from_html(&html, config);
+     doc.inner_mut().resolve(0.0);
+-    doc.eval(&format!("const $ = (id) => document.getElementById(id).getBoundingClientRect();\n{script}"), "test");
++    doc.eval(
++        &format!(
++            "const $ = (id) => document.getElementById(id).getBoundingClientRect();\n{script}"
++        ),
++        "test",
++    );
+     assert_eq!(doc.take_js_errors(), Vec::<String>::new());
+     doc.take_messages()
+         .into_iter()
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/tests/focus_ring.rs b/apps/readest-lite/crates/tauri-runtime-blitz/tests/focus_ring.rs
+index 2e8a6a6..0b90daa 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/tests/focus_ring.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/tests/focus_ring.rs
+@@ -30,7 +30,8 @@ fn focused_button(style: &str) -> Vec<Vec<u8>> {
+     doc.inner_mut().resolve(0.0);
+     doc.eval("document.querySelector('button').focus()", "test");
+     doc.inner_mut().resolve(0.0);
+-    let mut surface = cairo::ImageSurface::create(cairo::Format::Rgb24, W as i32, H as i32).unwrap();
++    let mut surface =
++        cairo::ImageSurface::create(cairo::Format::Rgb24, W as i32, H as i32).unwrap();
+     let mut caches = anyrender_cairo::Caches::new();
+     {
+         let cr = cairo::Context::new(&surface).unwrap();
+@@ -43,7 +44,11 @@ fn focused_button(style: &str) -> Vec<Vec<u8>> {
+     let stride = surface.stride() as usize;
+     let data = surface.data().unwrap();
+     (0..H as usize)
+-        .map(|y| (0..W as usize).map(|x| data[y * stride + x * 4 + 1]).collect())
++        .map(|y| {
++            (0..W as usize)
++                .map(|x| data[y * stride + x * 4 + 1])
++                .collect()
++        })
+         .collect()
+ }
+ 
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/tests/form_data.rs b/apps/readest-lite/crates/tauri-runtime-blitz/tests/form_data.rs
+index 83d72e0..7681818 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/tests/form_data.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/tests/form_data.rs
+@@ -53,10 +53,8 @@ fn run(script: &str) -> Vec<String> {
+ fn a_form_s_entries_are_its_named_enabled_controls_values_in_tree_order() {
+     // a value set by script (as a password manager fills it), checked boxes ("on" without a
+     // value), the selected options, a control outside the form through `form=`; no buttons
+-    let logs = run(
+-        "f.querySelector('[name=password]').value = 'pw';
+-        console.log(show(new FormData(f)));",
+-    );
++    let logs = run("f.querySelector('[name=password]').value = 'pw';
++        console.log(show(new FormData(f)));");
+     assert_eq!(
+         logs,
+         ["email=a@b.c&password=pw&hidden=h&c1=on&c2=v2&r=r2&s=Two&m=m1&m=m3&outside=o"]
+@@ -65,11 +63,9 @@ fn a_form_s_entries_are_its_named_enabled_controls_values_in_tree_order() {
+ 
+ #[test]
+ fn the_submitter_is_among_them() {
+-    let logs = run(
+-        "f.querySelector('[name=password]').value = 'pw';
++    let logs = run("f.querySelector('[name=password]').value = 'pw';
+         console.log(show(new FormData(f, f.querySelector('[name=btn]'))));
+-        console.log(show(new FormData()), new FormData().get('email'));",
+-    );
++        console.log(show(new FormData()), new FormData().get('email'));");
+     assert_eq!(
+         logs,
+         [
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/tests/placeholder_style.rs b/apps/readest-lite/crates/tauri-runtime-blitz/tests/placeholder_style.rs
+index 4f2d121..4c5dc44 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/tests/placeholder_style.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/tests/placeholder_style.rs
+@@ -24,7 +24,10 @@ fn darkest_after(body: &str, script: Option<&str>) -> (u8, u8, u8) {
+ 
+ /// The pixels cairo paints for `body` on white (200x60), after `script` runs when there is one.
+ fn pixels_after(body: &str, script: Option<&str>) -> Vec<u8> {
+-    render(&mut doc_after(body, script)).data().unwrap().to_vec()
++    render(&mut doc_after(body, script))
++        .data()
++        .unwrap()
++        .to_vec()
+ }
+ 
+ /// `body` laid out at 200x60, painted and then changed by `script`, when there is one.
+@@ -148,7 +151,12 @@ fn ink_box(body: &str) -> Option<(usize, usize, usize, usize)> {
+ fn a_placeholder_takes_its_rule_s_font_size_on_the_value_s_baseline() {
+     let rule = "<style>.search::placeholder { color: black; font-size: 15px }</style>";
+     let placeholder = ink_box(&format!("{rule}{INPUT}")).unwrap();
+-    let small = ink_box(&INPUT.replace("placeholder='Search'", "value='Search'").replace("30px", "15px")).unwrap();
++    let small = ink_box(
++        &INPUT
++            .replace("placeholder='Search'", "value='Search'")
++            .replace("30px", "15px"),
++    )
++    .unwrap();
+     let value = ink_box(&INPUT.replace("placeholder='Search'", "value='Search'")).unwrap();
+     // As wide as the value at 15px, and on the 30px value's baseline.
+     assert_eq!(
+@@ -161,7 +169,8 @@ fn a_placeholder_takes_its_rule_s_font_size_on_the_value_s_baseline() {
+ fn a_textarea_s_placeholder_takes_its_rule_s_font_and_line_height() {
+     let textarea = "<textarea class='search' placeholder='Search' style='border: 0; padding: 0; \
+         margin: 0; font-size: 30px; color: black; width: 180px; height: 60px'></textarea>";
+-    let rule = "<style>.search::placeholder { color: black; font-size: 15px; line-height: 40px }</style>";
++    let rule =
++        "<style>.search::placeholder { color: black; font-size: 15px; line-height: 40px }</style>";
+     let text = textarea
+         .replace(" placeholder='Search'", "")
+         .replace("font-size: 30px", "font-size: 15px; line-height: 40px")
+@@ -173,7 +182,8 @@ fn a_textarea_s_placeholder_takes_its_rule_s_font_and_line_height() {
+ fn a_placeholder_takes_its_rule_s_opacity() {
+     // daisyUI's disabled input: `::placeholder { opacity: .2 }`. Chromium paints black at 0.2
+     // as 203.
+-    let body = format!("<style>.search::placeholder {{ color: black; opacity: .2 }}</style>{INPUT}");
++    let body =
++        format!("<style>.search::placeholder {{ color: black; opacity: .2 }}</style>{INPUT}");
+     let (_, g, _) = darkest(&body);
+     assert!((200..=206).contains(&g), "darkest placeholder pixel {g}");
+ }
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/tests/selection_paint.rs b/apps/readest-lite/crates/tauri-runtime-blitz/tests/selection_paint.rs
+index f03154e..d476c91 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/tests/selection_paint.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/tests/selection_paint.rs
+@@ -33,7 +33,12 @@ fn painted(style: &str, script: &str) -> (Vec<Vec<[u8; 3]>>, (usize, usize, usiz
+         let b = d.query_selector("b").unwrap().unwrap();
+         let r = d.get_client_bounding_rect(b).unwrap();
+         let (x0, y0) = (r.x.floor() as usize, r.y.floor() as usize);
+-        (x0, y0, (r.x + r.width).ceil() as usize, (r.y + r.height).ceil() as usize)
++        (
++            x0,
++            y0,
++            (r.x + r.width).ceil() as usize,
++            (r.y + r.height).ceil() as usize,
++        )
+     };
+     let mut surface =
+         cairo::ImageSurface::create(cairo::Format::Rgb24, W as i32, H as i32).unwrap();
+@@ -87,7 +92,10 @@ fn a_word_script_selects_is_painted_selected() {
+     let (px, word) = painted("", SELECT_WORD);
+     let area = (word.2 - word.0) * (word.3 - word.1);
+     let selected = count(&px, word, true, |p| p == BLITZ_SELECTION);
+-    assert!(selected > area / 3, "{selected} of {area} pixels of the word selected");
++    assert!(
++        selected > area / 3,
++        "{selected} of {area} pixels of the word selected"
++    );
+     assert_eq!(count(&px, word, false, |p| p == BLITZ_SELECTION), 0);
+ }
+ 
+@@ -98,20 +106,33 @@ fn a_selection_in_e_ink_colors_is_white_text_on_black() {
+     let (px, _) = painted(style, SELECT_WORD);
+     let dark = |p: [u8; 3]| p.iter().all(|&c| c < 64);
+     let area = (word.2 - word.0) * (word.3 - word.1);
+-    assert!(count(&px, word, true, dark) > area / 2, "the word's box is black");
++    assert!(
++        count(&px, word, true, dark) > area / 2,
++        "the word's box is black"
++    );
+     // where the word's ink was, the selection shows it white
+     let ink: Vec<_> = (word.1..word.3)
+         .flat_map(|y| (word.0..word.2).map(move |x| (x, y)))
+         .filter(|&(x, y)| dark(plain[y][x]))
+         .collect();
+-    let white = ink.iter().filter(|&&(x, y)| px[y][x].iter().all(|&c| c > 192)).count();
+-    assert!(white * 10 > ink.len() * 8, "{white} of the word's {} ink pixels white", ink.len());
++    let white = ink
++        .iter()
++        .filter(|&&(x, y)| px[y][x].iter().all(|&c| c > 192))
++        .count();
++    assert!(
++        white * 10 > ink.len() * 8,
++        "{white} of the word's {} ink pixels white",
++        ink.len()
++    );
+ }
+ 
+ #[test]
+ fn removing_the_ranges_unpaints_the_selection() {
+     let (plain, _) = painted("", "");
+-    let (px, _) = painted("", &format!("{SELECT_WORD} getSelection().removeAllRanges();"));
++    let (px, _) = painted(
++        "",
++        &format!("{SELECT_WORD} getSelection().removeAllRanges();"),
++    );
+     assert!(px == plain);
+ }
+ 
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/tests/web_fonts.rs b/apps/readest-lite/crates/tauri-runtime-blitz/tests/web_fonts.rs
+index 0371531..cfc992b 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/tests/web_fonts.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/tests/web_fonts.rs
+@@ -6,5 +6,9 @@ fn woff2_fonts_decode() {
+     let bytes = include_bytes!("fixtures/mono-mw.woff2");
+     assert_eq!(&bytes[..4], b"wOF2");
+     let sfnt = blitz_dom::decode_font_bytes(bytes);
+-    assert_eq!(&sfnt[..4], [0, 1, 0, 0], "a TrueType font, not the WOFF2 bytes");
++    assert_eq!(
++        &sfnt[..4],
++        [0, 1, 0, 0],
++        "a TrueType font, not the WOFF2 bytes"
++    );
+ }
+diff --git a/apps/readest-lite/crates/tauri-runtime-blitz/tests/xml_dom.rs b/apps/readest-lite/crates/tauri-runtime-blitz/tests/xml_dom.rs
+index 9b93071..960784c 100644
+--- a/apps/readest-lite/crates/tauri-runtime-blitz/tests/xml_dom.rs
++++ b/apps/readest-lite/crates/tauri-runtime-blitz/tests/xml_dom.rs
+@@ -189,3 +189,46 @@ fn markup_parses_as_before_and_a_comment_ends_at_htmls_end_too() {
+     "#);
+     assert_eq!(logs, ["b=|c=q|d=u/e|f= t", "1:a|8: x |3:y"]);
+ }
++
++#[test]
++fn a_note_finds_its_place_in_a_parsed_chapter() {
++    // Readest works out the page of each annotation that has none (Annotator.tsx) from the chapter
++    // parsed as XHTML: foliate-js's progress.js lists its text nodes with a tree walker and looks
++    // the note's range up among them. Without the walker every note threw after its chapter was
++    // unzipped and parsed, nothing was kept, and a book with 381 notes did it 381 times each time
++    // it was opened.
++    let logs = run(r#"
++        const doc = new DOMParser().parseFromString(
++          '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>t</title></head>' +
++            '<body><h1>One</h1><!-- no --><p>two <i>three</i> four</p><p>five</p></body></html>',
++          'application/xhtml+xml');
++        const { body } = doc, walker = doc.createTreeWalker(body, NodeFilter.SHOW_TEXT), nodes = [];
++        for (let n = walker.nextNode(); n; n = walker.nextNode()) nodes.push(n);
++        console.log(nodes.map((n) => n.nodeValue).join('|'));
++        const [one, two, three, four, five] = nodes, p = body.childNodes[2];
++        console.log([one.compareDocumentPosition(five), five.compareDocumentPosition(one),
++          p.compareDocumentPosition(three), three.compareDocumentPosition(p), two.compareDocumentPosition(two)].join());
++        const r = doc.createRange();
++        r.setStart(p, 1); r.setEnd(four, 2);
++        console.log(r instanceof Range, [one, two, three, four, five].map((n) => r.comparePoint(n, 0)).join());
++        const c = r.cloneRange(); c.collapse(true);
++        console.log(c.collapsed, r.collapsed, [two, three, four].map((n) => c.comparePoint(n, 0)).join());
++        c.selectNodeContents(p);
++        console.log(c.startOffset, c.endOffset, c.startContainer === p);
++        console.log(body.querySelectorAll('[cfi-inert], [cfi-skip]').length);
++        five.parentNode.setAttribute('cfi-skip', '');
++        console.log(body.querySelectorAll('[cfi-inert], [cfi-skip]').length, doc.querySelectorAll('[xmlns]').length);
++    "#);
++    assert_eq!(
++        logs,
++        [
++            "One|two |three| four|five",
++            "4,2,20,10,0",
++            "true -1,-1,0,0,1",
++            "true false -1,1,1",
++            "0 3 true",
++            "0",
++            "1 1"
++        ]
++    );
++}
 diff --git a/apps/readest-lite/patches/blitz.diff b/apps/readest-lite/patches/blitz.diff
 index 04bffde..72954d1 100644
 --- a/apps/readest-lite/patches/blitz.diff
@@ -3782,7 +5109,7 @@ index 393f160..02b9876 100644
      "turso:default",
      "fs:default",
 diff --git a/apps/readest-lite/src-tauri/src/main.rs b/apps/readest-lite/src-tauri/src/main.rs
-index 4051b19..39f2468 100644
+index 4051b19..2e06ef6 100644
 --- a/apps/readest-lite/src-tauri/src/main.rs
 +++ b/apps/readest-lite/src-tauri/src/main.rs
 @@ -72,6 +72,12 @@ fn set_webview_info(user_agent: String) {
@@ -3859,7 +5186,7 @@ index 4051b19..39f2468 100644
              transfer::download_file,
              transfer::upload_file,
              epub_parser::parse_epub_metadata,
-@@ -236,6 +284,21 @@ fn main() {
+@@ -236,6 +284,36 @@ fn main() {
                  let ua = format!("Mozilla/5.0 (Linux; Readest Lite; {device}) Blitz QuickJS");
                  script.push_str(&format!(" navigator.userAgent = {};", serde_json::to_string(&ua)?));
              }
@@ -3867,6 +5194,21 @@ index 4051b19..39f2468 100644
 +            // Readest shows nothing for it (`__READEST_NO_AUDIO`).
 +            if std::env::var("READEST_LITE_NO_AUDIO").as_deref() == Ok("1") {
 +                script.push_str(" window.__READEST_NO_AUDIO = true;");
++            }
++            // READEST_LITE_NO_DRAWING=1 (the reMarkable's launcher): ink on a page can't be shown, as
++            // a canvas draws nothing here, so Readest leaves out Instant Draw (`__READEST_NO_DRAWING`).
++            if std::env::var("READEST_LITE_NO_DRAWING").as_deref() == Ok("1") {
++                script.push_str(" window.__READEST_NO_DRAWING = true;");
++            }
++            // READEST_LITE_PEN_SELECTS=1 (the reMarkable's launcher): a stroke of the pen in
++            // a book selects at once and never turns the page (`__READEST_PEN_SELECTS`).
++            if std::env::var("READEST_LITE_PEN_SELECTS").as_deref() == Ok("1") {
++                script.push_str(" window.__READEST_PEN_SELECTS = true;");
++            }
++            // READEST_LITE_NO_EDGE_BARS=1 (the reMarkable's launcher): the top and bottom edges of
++            // a book don't open the toolbar, so the progress there takes its taps (`__READEST_NO_EDGE_BARS`).
++            if std::env::var("READEST_LITE_NO_EDGE_BARS").as_deref() == Ok("1") {
++                script.push_str(" window.__READEST_NO_EDGE_BARS = true;");
 +            }
 +            // READEST_LITE_NMCLI (the reMarkable's launcher): what syncs asks `wake_wifi` first
 +            // (`__READEST_WIFI`).

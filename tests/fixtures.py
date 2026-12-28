@@ -70,6 +70,33 @@ def moby(name, **view):
     S.edit(S.config(d), lambda j: j.update(progress=[22, 872], location=CH1))
     return d
 
+def many(name, **view):
+    """Moby-Dick, the book read last, in front of the 461 others; all of them were synced once."""
+    d = moby(name, **view); B = S.books_dir(d); m = S.library(d)[0]; src = glob.glob(f'{FIX}/home-461/**/Books', recursive=True, include_hidden=True)[0]; L = json.load(open(src + '/library.json'))
+    for b in L: shutil.copytree(f'{src}/{b["hash"]}', f'{B}/{b["hash"]}')
+    m['updatedAt'] = max(b['updatedAt'] for b in L) + 10 ** 6
+    for b in L + [m]: b.update(uploadedAt=b['createdAt'], coverDownloadedAt=b['createdAt'], downloadedAt=b['createdAt'])
+    json.dump(L + [m], open(f'{B}/library.json', 'w')); return d
+
+def annotated(name, notes=381, chapters=12, paragraphs=60, **view):
+    """A made-up book with highlights close together, in a chapter in its middle; none of them has a page number yet, as when they come from another device."""
+    d = moby(name, isColorEink=True, **view); path = glob.glob(f'{S.books_dir(d)}/*/*.epub')[0]; folder = os.path.dirname(path); r = random.Random(2); os.unlink(path)
+    words = 'light river stone bread house people field water voice night morning city road garden king servant letter word hand heart understanding through'.split(); say = lambda n: ' '.join(r.choice(words) for _ in range(n)).capitalize() + '. '
+    x, ns = '<?xml version="1.0" encoding="utf-8"?>', 'xmlns="http://www.w3.org/1999/xhtml"'; all_ = range(chapters)
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('mimetype', 'application/epub+zip', zipfile.ZIP_STORED); z.writestr('META-INF/container.xml', x + '<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
+        z.writestr('c.opf', x + '<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="i"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="i">garden</dc:identifier><dc:title>A Garden Book</dc:title><dc:creator>Sample Author</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="n" href="n.xhtml" media-type="application/xhtml+xml" properties="nav"/>' + ''.join(f'<item id="c{i}" href="c{i}.xhtml" media-type="application/xhtml+xml"/>' for i in all_) + '</manifest><spine>' + ''.join(f'<itemref idref="c{i}"/>' for i in all_) + '</spine></package>')
+        z.writestr('n.xhtml', x + f'<html {ns} xmlns:epub="http://www.idpf.org/2007/ops"><head><title>n</title></head><body><nav epub:type="toc"><ol>' + ''.join(f'<li><a href="c{i}.xhtml">Chapter {i + 1}</a></li>' for i in all_) + '</ol></nav></body></html>')
+        for i in all_: z.writestr(f'c{i}.xhtml', x + f'<html {ns}><head><title>{i}</title></head><body><h1>Chapter {i + 1}</h1>' + ''.join(f'<p>{"".join(say(r.randint(8, 22)) for _ in range(r.randint(3, 7)))}</p>' for _ in range(paragraphs)) + '</body></html>')
+    every, marks = max(1, paragraphs // (notes // chapters + 1)), []
+    for i in range(notes):
+        c, k, start = 2 + 2 * (i % chapters), 4 + 2 * (i // chapters) * every, r.randint(0, 60); end = f'{k}/1:{start + r.randint(60, 220)}' if i % 5 else f'{k + 2}/1:40'
+        marks.append(dict(id=f'n{i}', type='annotation', cfi=f'epubcfi(/6/{c}!/4,/{k}/1:{start},/{end})', style='highlight', color=['yellow', 'green', 'blue'][i % 3], text=say(20), note='', createdAt=1766000000000 + i, updatedAt=1766000000000 + i))
+    at = f'/6/{2 + 2 * (chapters // 2)}!/4,/{4 + 2 * (paragraphs // 2)}/1:0,/{8 + 2 * (paragraphs // 2)}/1:10'
+    S.edit(f'{folder}/config.json', lambda j: (j.update(progress=[100, 400], location=f'epubcfi({at})', booknotes=marks), j.setdefault('viewSettings', {}).update(sideBarTab='annotations')))
+    if os.path.exists(f'{folder}/nav.json'): os.unlink(f'{folder}/nav.json')
+    return d
+
 SPECIMEN = ('Whale 1851 QR', 'Ishmael, 27 & Queequeg')
 
 def specimen(path):

@@ -1,5 +1,31 @@
 # Changes
 
+## 0.1.9
+
+Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0.
+
+- The installer can put Readest in the tablet's own menu, under AppLoad, on a Paper Pro or a Move with OS 3.29. It asks first, watches the restart this needs, and takes the line out again if something goes wrong.
+- The installer can remove what it installed: the menu line alone (`--remove-menu`), or everything (`--remove`).
+- A book opens with two refreshes of the screen: a frame around the tapped cover, then the finished page. Until then the library stays on the screen. In an emulator it was 9 on the Paper Pro and 7 on the Move.
+- A chapter that loads while the sidebar is being closed gets columns of the right width. Its lines were cut off at the right edge of the page.
+- With two columns, selecting text no longer turns the page where a new chapter starts in the right column. The page went back as the finger lifted.
+- A stroke of the pen in a book selects text at once and never turns the page. The pen had to rest for half a second first, or the stroke counted as a swipe. On a blank page, a stroke of the pen does nothing; it no longer adds a bookmark or shows the toolbar. Taps of the pen still turn pages, and so do taps and swipes of a finger.
+- The menu of a selection stays open when the hand that holds the pen touches the page. It closed as the pen was lifted, most often in the left column.
+- The page stays on the screen when AppLoad's bar is pulled down. The screen turned white, so that no shadow of the page would stay after closing from the bar. A touch with five fingers clears such a shadow, and no longer turns the page in a book.
+- A tap on the sync line in the menu of a book shows that the book is syncing, then when it was synced, or that it failed. It turned Wi-Fi on and synced before, but showed nothing. It now brings highlights from other devices too. The menu keeps its size meanwhile.
+- A book tapped soon after the start opens sooner. While the library synced, it drew every cover again up to eight times, two pages out of sight included, and the tap waited. Covers are now drawn again only when they change, and the pages out of sight are made row by row. In an emulator, with 499 books, the longest wait for the first page went from 4.5 to 3 seconds.
+- The app gives its window back a moment before it ends, and not while a finger is on the screen. AppLoad 0.6.0 takes a window down in two steps that can get in each other's way, inside the tablet's own interface. Closing takes about 1 second longer.
+- On the Paper Pro, the sidebar of a book opens sooner. It stays ready while it is out of sight. A pinned sidebar moves the page over at once: the page shows as it was, without a column that doesn't fit, and is laid out for its new width right after. In an emulator, the sidebar went from 1.6 to 0.4 seconds, and with 381 annotations from 6.5 to 0.8 seconds.
+- A book with hundreds of annotations opens and lays out sooner. The page comes first, and the list in the sidebar follows. Highlights are measured together and drawn once; before, every one made the app lay out the page again. In an emulator, with 381 annotations, the first page went from 5.4 to 2.4 seconds.
+- Annotations without a page number get one. The app looked for it in the background after every opening, failed for each annotation, and started over the next time. Highlights made during the search are kept.
+- A book that has one style for upright pages and another for wide ones no longer stops the screen. In two columns the app could go back and forth between the two styles and draw nothing more. If a page doesn't settle for another reason, it is now drawn as it is.
+- The lists of annotations and bookmarks in the sidebar show four lines of each instead of three, in text two pixels smaller.
+- The page no longer moves by half a pixel when the chapter before it loads. It took a refresh of the whole screen.
+- The library's menu with the three dots opens sooner. In an emulator, it went from 1.3 to 0.5 seconds.
+- In the table of contents, a part whose title page holds only a few words shows the right page number.
+- The top and bottom edges of a book no longer open the toolbar. A tap in the middle of the page does, also on a picture that fills the page. On the Paper Pro, a tap on the reading progress now hides it, and a second tap shows it again, as on the Move.
+- Instant Draw is hidden: its button in a book, its entry in the Quick Action menu, and its setting. The app saved what was drawn but couldn't show it. Highlights with the pen work as before. Drawings made on other devices are kept and synced.
+
 ## 0.1.8
 
 Built from Readest at [`7263d489b`](https://github.com/readest/readest/commit/7263d489b), for AppLoad 0.6.0.

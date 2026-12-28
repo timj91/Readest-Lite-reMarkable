@@ -101,28 +101,27 @@ class Faults(unittest.TestCase):
         else: self.fail('three taps and the page never turned')
         self.note = f'page turned on tap {n}'
 
-    def pulled(self, **k):
-        """Pulls down AppLoad's bar; returns once the screen is white and a full refresh was asked for."""
-        a = self.a; page = a.shot(); n, t = len(a.messages), time.time(); a.drag(S.W // 2, 20, S.W // 2 + 5, 300, **k)
-        while len(a.messages) == n: time.sleep(.02); self.assertLess(time.time() - t, 5, 'no full refresh')
-        self.assertEqual(a.messages[n][0::2], (6, True), 'a full refresh of something else than white'); self.assertGreater(a.messages[n][1] - a.updates[-1][0], .3, 'the refresh comes before the white does'); return page, t
-
     def test_pulling_down_apploads_bar_leaves_the_page(self):
-        """AppLoad's close button is behind this gesture, and takes the window away before the app hears of it: what is on the screen then stays
-        on the e-ink as a ghost. So the screen is wiped, and the page comes back by itself. (The reader once took it for a swipe to the chapter before.)"""
+        """The page stays on the screen behind AppLoad's bar, as it is. (0.1.8 wiped it white, and the reader once took the pull for a swipe to the chapter before.)"""
         a = self.a
         for how in ({}, {'pause': .008}, {'lift': False}):   # AppLoad may not say that the finger lifted
-            page, t = self.pulled(**how); n = len(a.updates)
-            while len(a.updates) == n: time.sleep(.02); self.assertLess(time.time() - t, 8, 'the page never came back')
-            back = a.updates[n][0] - t; self.assertGreater(back, 3); time.sleep(1); self.assertEqual(S.changed(page, a.shot()), 0, 'another page'); a.check()
-        self.note = f'the page is back after {back:.1f} s'
+            page = a.shot(); n, m = len(a.updates), len(a.messages); a.drag(S.W // 2, 20, S.W // 2 + 5, 300, **how)
+            for _ in range(10): time.sleep(.5); self.assertEqual(S.changed(page, a.shot()), 0, 'the page changed')
+            self.assertEqual((len(a.updates), len(a.messages)), (n, m), 'something was drawn or refreshed'); a.check()
+        self.assertGreater(S.changed(page, a.do(a.tap, *FWD)), .01, 'the next tap did nothing')
 
-    def test_a_touch_brings_the_page_back(self):
-        a = self.a; page, _ = self.pulled(); time.sleep(.2); a.tap(*FWD); a.mark = len(a.updates); a.settle(need=0, quiet=3)
-        self.assertEqual(S.changed(page, a.shot()), 0, 'the touch turned the page, or the page is not back'); self.assertGreater(S.changed(page, a.do(a.tap, *FWD)), .01, 'the next touch did nothing')
+    def test_five_fingers_are_no_tap(self):
+        """AppLoad refreshes the whole screen for them. The first one to land turned the page."""
+        a = self.a; at = [S.at(*p) for p in ((1100, 1000), (1200, 850), (1300, 800), (1400, 850), (1500, 1100))]
+        def touch(order):
+            for i in order: a.ev(S.TOUCH, *at[i], i + 1); time.sleep(.01)
+            time.sleep(.2)
+            for i in order: a.ev(S.TOUCH + 1, *at[i], i + 1); time.sleep(.01)
+        for order in ((0, 1, 2, 3, 4), (4, 2, 0, 1, 3)): self.nothing(lambda: touch(order))
+        self.assertEqual(S.changed(a.do(a.tap, *FWD), self.two), 0, 'the next tap did nothing')
 
     def test_the_toolbar_at_the_top_edge_still_takes_taps(self):
-        a = self.a; bars = a.do(a.tap, S.W // 2, 60); self.assertGreater(S.changed(self.one, bars), .002)
+        a = self.a; bars = a.do(a.tap, S.W // 2, S.H // 2); self.assertGreater(S.changed(self.one, bars), .002)
         self.assertGreater(S.changed(bars, a.do(a.tap, *CONTENTS)), .05, 'the contents button did nothing')
 
     def test_a_finger_that_leaves_the_window_does_not_tap_the_corner(self):

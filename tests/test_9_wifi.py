@@ -9,7 +9,7 @@ from test_3_reader import highlight, notes
 from test_7_sync import FWD, HASH, live, place, server_place
 from test_8_by_hand import ByHand
 
-BAR = S.at(810, 60)
+BAR = S.at(810, 1080)
 LIBRARY = (151, 43)                              # the reader's button back to the library; on the Move it is the X
 MENU = S.place((1475, 43), (791, 48), (1260, 43))
 
@@ -54,6 +54,73 @@ class Base(unittest.TestCase):
         self.assertGreater(shown(img[mid][ys.min() + e:ys.max() - e, xs.min() + e:xs.max() - e]), .9 * width(re.search(re.escape(words) + r'[^\n]*', a.log())[0]), 'the message is cut off')
     def assertSent(self, timeout=40):
         self.c.wait(lambda c: c.rows('book_configs') and server_place(c) == place(self.d), timeout)
+
+# What the menu of a book says of its sync, and how large the menu is, whenever that changes.
+SAYS = """(() => { if (window !== window.top) return; let was = '', size = ''; setInterval(() => { const row = [...document.querySelectorAll('[role=menuitem]')].map((e) => [...e.querySelectorAll('span')].flatMap((x) => [...x.childNodes]).filter((n) => n.nodeType === 3)[0]).find((n) => n && /^(Sync|Never)/.test(n.data));
+  if (!row) return; if (row.data !== was) console.log('SAYS ' + (was = row.data)); const b = row.parentElement.closest('.menu-container').getBoundingClientRect(), now = [b.left, b.width, b.height].map((v) => v.toFixed(1)).join(' '); if (now !== size) console.log('SIZE ' + (size = now)); }, 50); })();"""
+
+class ByMenu(Base):
+    """The sync line in the menu of an open book. Up to 0.1.9-test4 a tap on it woke Wi-Fi and synced, but the line stayed as it was."""
+    def synced(self, wifi, tap=None, within=12):
+        self.start(wifi); env = self.c.env(); path = env['BLITZ_TAURI_INIT']
+        with open(path, 'a') as f: f.write(SAYS)
+        with S.AppLoad(self.d, [F.MOBY], env={**self.w.env(self.d), **env}) as a:
+            a.settle(need=3, quiet=3); time.sleep(16); before = self.w.did(); self.assertFalse(wifi.get('on') is False and self.w.on())
+            u = '22222222-2222-4222-8222-222222222222'; b = S.library(self.d)[0]; now = int(time.time() * 1000)
+            tap and tap(b, now); time.sleep(60)   # the line says how many minutes ago
+            n = len(self.c.state()['log']); a.do(a.tap, *BAR); a.do(a.tap, *MENU); time.sleep(1); a.shot(f'wifi-line-{self.id().split("_")[-1]}'); says = lambda: re.findall(r'SAYS (.*)', a.log()); old = says(); self.assertRegex(old[-1], 'minute')
+            a.tap(*S.place((1200, 521), (537, 609), (960, 520))); time.sleep(1); a.shot(f'wifi-line-syncing-{self.id().split("_")[-1]}'); time.sleep(within); a.shot(f'wifi-line-synced-{self.id().split("_")[-1]}')
+            new = says()[len(old):]; self.assertEqual(len(re.findall(r'SIZE .*', a.log())), 1, f"the menu changed its size: {re.findall(r'SIZE .*', a.log())}"); log = self.c.state()['log'][n:]; self.w.on() and wifi.get('on') is False and self.w.wait_off(); did = self.w.did()[len(before):]; a.term(75)
+        return new, log, did
+    def test_a_tap_turns_wifi_on_syncs_and_says_so(self):
+        def other(b, now): self.c.push(notes=[{'bookHash': b['hash'], 'metaHash': b['metaHash'], 'id': 'fromothr', 'type': 'annotation', 'cfi': 'epubcfi(/6/14!/4/2,/4/1:0,/4/1:40)', 'text': 'x', 'note': '', 'style': 'highlight', 'color': 'green', 'createdAt': now, 'updatedAt': now}])
+        new, log, did = self.synced(dict(on=False), other); self.assertEqual(new[0], 'Syncing…'); self.assertRegex(new[-1], 'Synced (a few seconds|just now)'); self.assertEqual(did, ['on', 'off']); self.assertTrue([l for l in log if 'type=configs' in l]); self.assertTrue([l for l in log if 'type=notes' in l])
+        self.assertIn('fromothr', [x['id'] for x in notes(self.d)], "another device's highlight did not come")
+    def test_a_tap_with_wifi_on_says_so_too(self):
+        new, log, did = self.synced(dict(on=True)); self.assertEqual(new[0], 'Syncing…'); self.assertRegex(new[-1], 'Synced (a few seconds|just now)'); self.assertEqual(did, [])
+    def test_a_tap_with_no_network_says_it_failed(self):
+        def gone(b, now): self.w.join = None
+        new, log, did = self.synced(dict(on=False), gone, 45); self.assertEqual(new, ['Syncing…', 'Sync failed']); self.assertEqual((did[0], did[-1]), ('on', 'off')); self.assertEqual(log, [])
+
+# The longest time nothing else got its turn, since the covers first showed, and the books on the page shown.
+BUSY = """(() => { if (window !== window.top) return; let last = Date.now(), most = 0, was = ''; setInterval(() => { const n = Date.now(), gap = n - last; last = n; const seen = [...document.querySelectorAll('[data-page]:not([aria-hidden]) [data-book-hash]')].map((e) => e.dataset.bookHash).join(' ');
+  if (was && gap > most) console.log('BUSY ' + (most = gap)); if (seen && seen !== was) console.log('SHELF ' + (was = seen)); }, 10); })();"""
+
+class OpenedEarly(Base):
+    """The first book after a start, with 462 in the library. Up to 0.1.9-test6 a tap could wait for the library and its first sync: it drew every cover again up to eight times, two pages out of sight included."""
+    def begin(self, join):
+        self.start(dict(on=False, join=join)); self.d = F.many(self.id().split('_')[-1]); self.b = S.library(self.d)
+        with self.app(book=False) as a: a.settle(need=3, quiet=4); self.w.wait(lambda w: w.on(), 20); self.w.wait_off(90); a.term(75)
+        self.c.backdate(); now = int(time.time() * 1000); old = self.b[0]
+        self.new = {**old, 'hash': 'f' * 32, 'metaHash': 'e' * 32, 'title': 'Added elsewhere', 'createdAt': now - 60000, 'updatedAt': now - 60000, 'uploadedAt': now - 60000}; self.c.push(books=[self.new, {**self.b[7], 'progress': [77, 200], 'updatedAt': now - 90000}]); self.before = len(self.w.did())
+        env = self.c.env(); open(env['BLITZ_TAURI_INIT'], 'a').write(BUSY); return S.AppLoad(self.d, env={**self.w.env(self.d), **env})
+    def shelf(self, a): return re.findall(r'SHELF (.*)', a.log())[-1].split()
+    def whole(self, a, moby_first):
+        """Every book is there once, what changed elsewhere came in, and the shelf shows them in order."""
+        self.c.wait(lambda c: 'f' * 32 in [b['hash'] for b in S.library(self.d)], 60); self.w.wait_off(60); time.sleep(3); L = S.library(self.d)
+        self.assertEqual(sorted(b['hash'] for b in L), sorted([b['hash'] for b in self.b] + ['f' * 32])); self.assertEqual(next(b for b in L if b['hash'] == self.b[7]['hash'])['progress'], [77, 200])
+        want = [b['hash'] for b in sorted(L, key=lambda b: -b['updatedAt'])]; got = self.shelf(a); self.assertEqual(got, want[:len(got)]); self.assertGreater(len(got), 10); m = HASH(self.d); self.assertEqual(got[0] == m, moby_first); self.assertIn(m, got[:3])
+        return L
+    def read(self, join):
+        with self.begin(join) as a:
+            a.settle(need=3, quiet=.15, timeout=60); t = time.time(); a.tap(*S.at(150, 250)); a.settle(need=2, quiet=1.5, timeout=60); took = a.updates[-1][0] - t; first = a.shot(f'early-{join}')
+            self.turn(a, 3); highlight(a, 1300, 'green'); self.assertGreater(S.changed(first, a.shot()), .05); to_library(a); a.settle(need=1, quiet=3, timeout=60)
+            self.whole(a, True); self.c.wait(lambda c: live(c) == ['green'], 60); self.assertSent(); self.assertGreater(place(self.d), 22); a.shot(f'early-shelf-{join}'); did = self.w.did()[self.before:]; self.assertEqual(did, ['on', 'off'] * (len(did) // 2)); a.term(75)
+        self.assertEqual([n['color'] for n in notes(self.d)], ['green']); self.assertEqual(len(S.library(self.d)), 463); self.note = f'the page was there {took:.1f} s after the tap'
+        with self.app(book=False) as a: a.settle(need=3, quiet=4, timeout=60); a.shot(f'early-again-{join}'); a.term(75)
+        self.assertEqual(len(S.library(self.d)), 463); self.assertEqual(place(self.d), server_place(self.c))
+    def test_opened_read_and_closed_while_the_first_sync_goes_on(self): self.read(3)
+    def test_opened_read_and_closed_before_there_is_a_connection(self): self.read(25)
+    def test_nothing_holds_up_a_tap_for_long(self):
+        with self.begin(5) as a:
+            a.settle(need=3, quiet=6, timeout=60); self.whole(a, False); most = int(re.findall(r'BUSY (\d+)', a.log())[-1]); self.note = f'{most} ms at most'; a.shot('early-rest'); a.term(75)
+        self.assertLess(most, 1400)
+    def test_page_turns_in_a_book_opened_early_leave_wifi_alone(self):
+        with self.begin(3) as a:
+            a.settle(need=3, quiet=.15, timeout=60); a.tap(*S.at(150, 250)); a.settle(need=2, quiet=1.5, timeout=60); self.w.wait(lambda w: len(w.did()) >= self.before + 1, 30); self.w.wait_off(60); did = self.w.did()
+            for _ in range(8): self.turn(a); time.sleep(1.5)
+            time.sleep(8); self.assertEqual(self.w.did(), did); a.term(75)
+        self.assertSent(5)
 
 class Off(Base):
     """Wi-Fi switched off in the tablet's settings, and known not to be flight mode."""

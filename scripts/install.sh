@@ -2,22 +2,29 @@
 # Checks a reMarkable, then installs Readest Lite on it. Runs on a Mac or Linux computer:
 #   sh install.sh                 checks, asks, then installs or updates
 #   sh install.sh --check         checks only
+#   sh install.sh --remove-menu   takes Readest out of the tablet's menu, and keeps the app
+#   sh install.sh --remove        takes out the menu line and the app, and asks about your books
 #   sh install.sh NAME            a tablet by its name in ~/.ssh/config, or root@ADDRESS
 #   sh install.sh -i KEY          with this SSH key
 # It uses your SSH key if the tablet knows it, and otherwise asks for the password, once.
 # It takes the download from the folder it's in, or else from GitHub. Nothing on the tablet changes
-# before the question, and books, settings, and highlights are kept.
-VERSION=0.1.8
+# before a question, and books, settings, and highlights are kept. On a Paper Pro or Move it then
+# offers to put Readest in the tablet's own menu, under AppLoad.
+VERSION=0.1.9
 SITE=${INSTALL_SITE:-https://github.com/timj91/Readest-Lite-reMarkable/releases/download/v$VERSION}
 APPS=/home/root/xovi/exthome/appload
 NEEDS_APPLOAD=0.6.0
+MENU=/home/root/xovi/exthome/qt-resource-rebuilder NEW=/home/root/readest-menu.new
+WATCH=${INSTALL_WATCH:-40}   # seconds the tablet's screens are watched after a restart
 
-USB=10.11.99.1 TABLET= CHECK= KEY=
+USB=10.11.99.1 TABLET= CHECK= REMOVE= KEY=
 while [ $# -gt 0 ]; do
 	case $1 in
 	--check) CHECK=1 ;;
+	--remove) REMOVE=app ;;
+	--remove-menu) REMOVE=menu ;;
 	-i) [ -f "${2:-}" ] || { echo "There is no key file ${2:-after -i}"; exit 2; }; KEY=$2; shift ;;
-	-*) sed -n '2,8s/^# //p' "$0"; exit 2 ;;
+	-*) sed -n '2,13s/^# //p' "$0"; exit 2 ;;
 	*) TABLET=$1 ;;
 	esac
 	shift
@@ -66,6 +73,10 @@ tablet '
 	echo "free=$(df -k /home | awk "END { print \$(NF - 2) }")"
 	[ -e /home/root/xovi/exthome/appload/readest-lite/readest-lite ] && echo installed=1
 	pidof readest-lite > /dev/null && echo running=1
+	[ -e /home/root/readest-lite ] && echo books=1
+	m=/home/root/xovi/exthome/qt-resource-rebuilder
+	[ -f /home/root/xovi/extensions.d/qt-resource-rebuilder.so ] && [ -f $m/hashtab ] && echo rebuilder=1
+	[ -e $m/readest-menu.qmd ] && echo menu=1
 	echo end=1
 ' < /dev/null > "$T/found" || true
 is() { sed -n "s/^$1=//p" "$T/found" | head -n 1; }
@@ -81,11 +92,43 @@ if [ -z "$(is end)" ]; then
 	exit 1
 fi
 
+if [ -n "$REMOVE" ]; then
+	[ -z "$(is running)" ] || { echo "Readest Lite is open. Close it, wait a minute, then run this again. Nothing was changed."; exit 1; }
+	if [ $REMOVE = menu ]; then
+		[ -n "$(is menu)" ] || { echo "Readest isn't in this tablet's menu. Nothing was changed."; exit 0; }
+		printf 'Take Readest out of the tablet'"'"'s menu? The tablet'"'"'s screens restart once. [y/N] '
+	else
+		[ -n "$(is menu)$(is installed)$(is books)" ] || { echo "Readest Lite isn't on this tablet. Nothing was changed."; exit 0; }
+		printf 'Remove Readest Lite from the tablet? [y/N] '
+	fi
+	read -r yes
+	case $yes in [yY]*) ;; *) echo "Nothing was changed."; exit 0 ;; esac
+	BOOKS=
+	if [ $REMOVE = app ] && [ -n "$(is books)" ]; then
+		echo "Its books, settings, and highlights are on the tablet too. What was synced stays in your Readest account."
+		printf 'Delete them from the tablet as well? This can'"'"'t be undone. [y/N] '
+		read -r yes
+		case $yes in [yY]*) BOOKS=/home/root/readest-lite ;; esac
+	fi
+	APP=; [ $REMOVE = menu ] || APP=/home/root/xovi/exthome/appload/readest-lite
+	tablet "rm -rf $MENU/readest-menu.qmd $MENU/readest-menu.rcc /home/root/readest-menu.new $APP $BOOKS && sync && echo done" < /dev/null > "$T/end"
+	[ "$(cat "$T/end")" = done ] || { echo "It couldn't be removed. Run this again."; exit 1; }
+	echo "Removed."
+	[ -z "$APP" ] || [ -n "$BOOKS" ] || [ -z "$(is books)" ] || echo "The books, settings, and highlights are still in /home/root/readest-lite on the tablet."
+	if [ -n "$(is menu)" ] && [ -n "$(is loaded)" ]; then
+		echo "The tablet's screens restart now, which takes about half a minute."
+		tablet "systemctl restart xochitl" < /dev/null
+	elif [ -n "$APP" ]; then
+		echo "Tap Reload in AppLoad."
+	fi
+	exit 0
+fi
+
 echo
-FILE=readest-lite-paper-pro.tar.gz
+FILE=readest-lite-paper-pro.tar.gz COLOR=
 case $(is kernel | tr '[:lower:]' '[:upper:]') in
-*FERRARI*) good "Tablet: reMarkable Paper Pro" ;;
-*CHIAPPA*) good "Tablet: reMarkable Paper Pro Move" ;;
+*FERRARI*) good "Tablet: reMarkable Paper Pro"; COLOR=1 ;;
+*CHIAPPA*) good "Tablet: reMarkable Paper Pro Move"; COLOR=1 ;;
 *"REMARKABLE 2"*) good "Tablet: reMarkable 2"; FILE=readest-lite-rm1-rm2.tar.gz ;;
 *"REMARKABLE 1"* | *"REMARKABLE PROTOTYPE"*) good "Tablet: reMarkable 1"; FILE=readest-lite-rm1-rm2.tar.gz ;;
 *) bad "Tablet: not one this app knows ($(is kernel))" "It supports the Paper Pro, the Paper Pro Move, and the reMarkable 1 and 2." ;;
@@ -154,3 +197,73 @@ if [ "$(cat "$T/end" 2>/dev/null)" != done ]; then
 	exit 1
 fi
 echo "Installed. On the tablet, open AppLoad, tap Reload, then Readest Lite."
+
+# The line in the tablet's own menu. It's made for one OS and one AppLoad, so elsewhere it's left out.
+menu_state() {   # what stands in the way, or: there, old, new
+	[ -n "$COLOR" ] || { echo "it's made for the Paper Pro and the Move"; return; }
+	case $OS in 3.29.*) ;; *) echo "it's made for OS 3.29"; return ;; esac
+	[ -n "$(is rebuilder)" ] || { echo "qt-resource-rebuilder, which AppLoad's own menu line needs too, wasn't found"; return; }
+	[ -n "$(is loaded)" ] || { echo "AppLoad isn't running"; return; }
+	tablet "
+		cd $APPS/readest-lite/menu || exit
+		for n in \$(grep -v '^;' readest-menu.qmd | grep -oE '[0-9]{6,}' | sort -u); do
+			grep -q \$n /home/root/xovi/extensions.d/appload.so || { echo \"this AppLoad's own menu line differs from the one in $NEEDS_APPLOAD\"; exit; }
+		done
+		{ echo 'VERSION $OS'; cat readest-menu.qmd; } > /tmp/readest-menu.qmd
+		if cmp -s /tmp/readest-menu.qmd $MENU/readest-menu.qmd && cmp -s readest-menu.rcc $MENU/readest-menu.rcc; then echo there
+		elif [ -e $MENU/readest-menu.qmd ]; then echo old
+		else echo new; fi
+		rm -f /tmp/readest-menu.qmd
+	" < /dev/null
+}
+STATE=$(menu_state)
+case $STATE in
+there) echo "Readest is in the tablet's menu already."; exit 0 ;;
+new | old) ;;
+*) echo "Readest can't be put in the tablet's own menu: ${STATE:-the tablet no longer answers}."; exit 0 ;;
+esac
+
+back() {
+	echo "If the tablet's screen stays blank or stuck:"
+	echo "  1. Hold its power button until it turns off, then turn it on again. It starts without XOVI,"
+	echo "     with its normal menu, unless you made XOVI start by itself."
+	echo "  2. Run: sh install.sh $TABLET --remove-menu"
+	echo "  3. Start XOVI again the way you usually do."
+}
+report() { tablet "tail -n 400 $NEW/log" < /dev/null > readest-menu-log.txt 2>/dev/null; }
+echo
+echo "Readest can also be in the tablet's own menu, under AppLoad."
+echo "That restarts the tablet's screens once. Close any open notebook first."
+echo "The restart is watched. If something goes wrong, the menu line is taken out by itself."
+back
+if [ "$STATE" = old ]; then printf "Renew Readest's line in the tablet's menu? [y/N] "; else printf 'Put Readest in the menu? [y/N] '; fi
+read -r yes
+case $yes in [yY]*) ;; *) echo "The menu stays as it is."; exit 0 ;; esac
+
+# only for the version that's on the tablet now: after an update the line stays away and the menu is whole
+tablet "rm -rf /home/root/readest-menu.new && cp -R $APPS/readest-lite/menu $NEW && { echo 'VERSION $OS'; cat $APPS/readest-lite/menu/readest-menu.qmd; } > $NEW/readest-menu.qmd && echo done" < /dev/null > "$T/end"
+[ "$(cat "$T/end")" = done ] || { echo "The menu line couldn't be copied. The menu stays as it is."; exit 1; }
+tablet "systemd-run -q sh $NEW/try.sh $MENU $WATCH 2> /dev/null || setsid sh $NEW/try.sh $MENU $WATCH > /dev/null 2>&1 < /dev/null &" < /dev/null
+echo "The tablet's screens restart now. Watching them for $WATCH seconds. Enter your passcode on the tablet if it asks."
+i=0 R=
+while [ $i -lt $((WATCH + 60)) ] && [ -z "$R" ]; do sleep 2; i=$((i + 2)); R=$(tablet "cat $NEW/result 2>/dev/null" < /dev/null 2>/dev/null); done
+case $R in
+undone*)
+	report
+	echo "The menu line didn't work: ${R#undone }."
+	echo "It's taken out again, and the tablet's screens restarted. Readest Lite is in AppLoad. What the tablet reported is in readest-menu-log.txt."
+	exit 1 ;;
+good | unseen) ;;
+*) echo "The tablet no longer answers, so it isn't known how the restart went."; back; exit 1 ;;
+esac
+printf 'Look at the tablet. Does it show its normal screens, with Readest under AppLoad in the menu? [y/n] '
+read -r yes
+case $yes in
+[nN]*)
+	report
+	tablet "rm -rf $MENU/readest-menu.qmd $MENU/readest-menu.rcc /home/root/readest-menu.new && sync && systemctl restart xochitl" < /dev/null
+	echo "Taken out again, and the tablet's screens restarted. Readest Lite is in AppLoad. What the tablet reported is in readest-menu-log.txt."
+	exit 1 ;;
+esac
+tablet "rm -rf /home/root/readest-menu.new" < /dev/null
+echo "Done. Tap Readest in the menu to open it. To take it out: sh install.sh $TABLET --remove-menu"

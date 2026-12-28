@@ -33,6 +33,23 @@ class Closing(unittest.TestCase):
             self.read(a, 1); a.mark = len(a.updates); a.do(a.tap, *X); self.assertTrue(self.library(a.shot()))   # and again
             time.sleep(1); a.tap(*X); self.assertEqual(a.app.wait(20), 0)   # by now the button is the library's
 
+    def test_the_app_outlives_its_window(self):
+        """AppLoad 0.6.0 takes a window down from two threads, one for each end: at once, or under a finger, that can end the tablet's own interface."""
+        menus = {'nothing': None, 'settings': S.place((1476, 44), (826, 60), (1260, 44)), 'view': S.place((1380, 44), (778, 60), (1164, 44))}; said = []
+        for name, at in menus.items():
+            with S.AppLoad(F.fresh('16', f'closing-{name}')) as a:
+                a.settle(need=2, quiet=4, timeout=60); shelf = a.shot()
+                if at: self.assertGreater(S.changed(a.do(a.tap, *at), shelf), .02, f'{name}: no menu'); a.shot(f'closing-menu-{name}')
+                n = len(a.updates); a.tap(*X); time.sleep(1); a.ev(S.TOUCH, S.W / 2, S.H / 2)   # a finger that rests there while the window goes
+                time.sleep(1.5); self.assertIsNone(a.hung_up, f'{name}: the window went under a finger'); a.ev(S.TOUCH + 1, S.W / 2, S.H / 2); up = time.time()
+                self.assertEqual(a.app.wait(20), 0); end = time.time(); time.sleep(.2); drawn = [u for u in a.updates[n:] if u[0] > a.messages[-1][1]]
+                said.append(f'{name}: gone {a.hung_up - up:.1f} s after the finger, the app {end - a.hung_up:.1f} s later'); self.assertGreater(a.hung_up - up, .2, said[-1]); self.assertGreater(end - a.hung_up, .5, said[-1]); self.assertEqual(drawn, [], f'{name}: drawn after the wipe'); self.assertEqual(a.errors, [])
+        self.note = '; '.join(said)
+
+    def test_a_finger_that_never_lifts(self):
+        with S.AppLoad(F.fresh('16', 'closing-held')) as a:
+            a.settle(need=2, quiet=4, timeout=60); a.tap(*X); time.sleep(.5); a.ev(S.TOUCH, S.W / 2, S.H / 2); t = time.time(); self.assertEqual(a.app.wait(12), 0); self.assertLess(time.time() - t, 7)
+
     def tap_early(self, a, n):
         """Closes the book and taps where the nth book was, while the library as it was left stands in for the real one."""
         k = self.closed(a); time.sleep(.75); early = len(a.updates) - k; a.tap(*cover(n)); a.settle(need=2, quiet=5, timeout=40)
@@ -71,3 +88,22 @@ class Closing(unittest.TestCase):
                     while True: f.write(b'x' * 4096); f.flush()
                 except OSError: pass
             a.mark = len(a.updates); a.tap(*X); a.settle(need=2, quiet=4); self.assertFalse(self.shows(a.shot('closing-asks'), shelf), 'the question is out of sight')
+
+class Opening(unittest.TestCase):
+    """0.1.8 on a Paper Pro: opening a book flashed the screen some ten times, for an empty page, a sidebar, its rows, a spinner, the text, and the page number."""
+    def opens(self, name, pinned=False, env=None, broken=False, wait=5):
+        d = F.fresh('16', name); S.edit(S.settings_path(d), lambda j: j['globalReadSettings'].update(isSideBarPinned=pinned))
+        if broken:
+            for p in glob.glob(d + '/**/*.epub', recursive=True, include_hidden=True): open(p, 'wb').write(b'not a book')
+        with S.AppLoad(d, env=env) as a:
+            a.settle(need=2, quiet=4, timeout=60); shelf = a.shot(); n = len(a.updates); t = time.time(); a.tap(*cover(0)); a.settle(need=2, quiet=wait, timeout=60)
+            self.assertLess(S.changed(shelf, a.shot(name)), .9); return [(round(u[0] - t, 2), u[3] * u[4] / S.W / S.H, u[1:]) for u in a.updates[n:]], shelf, a.shot(), a.log()
+    def two(self, name, **k):
+        ups, shelf, img, _ = self.opens(name, **k); self.assertEqual(len(ups), 2, ups); self.assertLess(ups[0][1], .1, 'the frame around the cover'); self.assertGreater(S.changed(shelf, img), .05); self.assertFalse(S.tinted(img)[0] > S.area(200_000)); self.note = f'the page after {ups[1][0]:.1f} s (emulated)'
+    def test_a_book_opens_in_two_refreshes(self): self.two('opening')
+    def test_so_it_does_with_the_sidebar_open(self): self.two('opening-sidebar', pinned=True)
+    def test_a_book_that_never_says_it_is_ready_shows_all_the_same(self):
+        with open('/tmp/mute.js', 'w') as f: f.write("if (window === window.top) { const all = window.__BLITZ_SCREEN; window.__BLITZ_SCREEN = (what) => what === 'done' || all(what); }")
+        ups, shelf, img, _ = self.opens('opening-mute', env={'BLITZ_TAURI_INIT': '/tmp/mute.js'}, wait=11); self.assertGreater(ups[1][0], 9); self.assertGreater(S.changed(shelf, img), .05)
+    def test_a_book_that_cannot_open_says_so(self):
+        ups, *_, log = self.opens('opening-broken', broken=True); self.assertLess(ups[1][0], 6); self.assertIn('Error initializing book', log)

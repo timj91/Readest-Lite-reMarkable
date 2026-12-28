@@ -44,6 +44,19 @@ class Sync(unittest.TestCase):
         self.c.push(notes=[{**n, 'bookHash': HASH(self.mac), 'metaHash': S.library(self.mac)[0]['metaHash'], 'updatedAt': now, 'deletedAt': now}])
         img = self.run_on(self.tablet); self.assertEqual(notes(self.tablet), []); self.assertLess(hue(img, 'green'), 200)
 
+    def test_a_drawing_from_another_device_stays_as_it_is(self):
+        """0.1.9 leaves out Instant Draw. A tap where the ink is turns the page, a highlight goes in with the pen, and the drawing stays, here and on the server."""
+        ink = [dict(id='stroke-1', color='#1a1a1a', width=.006, anchor=F.CH1, points=[[.2, .4, .5], [.5, .5, .6], [.8, .5, .5]])]; now = int(time.time() * 1000)
+        self.run_on(self.tablet); book = dict(bookHash=HASH(self.tablet), metaHash=S.library(self.tablet)[0]['metaHash'])
+        self.c.push(notes=[dict(id='ink0001', type='ink', cfi=F.CH1, text='', note='', ink=ink, createdAt=now, updatedAt=now, **book)])
+        drawn = lambda d: [(n['id'], n['ink'], n['updatedAt'], n.get('deletedAt')) for n in json.load(open(S.config(d))).get('booknotes') or [] if n['type'] == 'ink']
+        there = lambda: [(r['id'], r['ink'], r.get('deleted_at')) for r in self.c.rows('book_notes') if r['type'] == 'ink']; self.assertEqual(len(there()), 1); was = there()
+        self.run_on(self.tablet); self.assertEqual([d[:2] for d in drawn(self.tablet)], [('ink0001', ink)], 'the drawing did not come over'); kept = drawn(self.tablet)
+        def pen(a): a.do(a.tap, *at) if (at := S.find(a.do(a.drag, *S.line(a.shot(), 700), hold=1.2, source=S.PEN), SWATCH['green'])) else self.fail('no colour swatches')
+        self.run_on(self.tablet, pen, *[self.turn()] * 3); self.assertGreater(place(self.tablet), 24)
+        self.assertEqual(drawn(self.tablet), kept); self.assertEqual(there(), was); self.assertEqual([n['color'] for n in notes(self.tablet) if n['type'] == 'annotation'], ['green'])
+        self.c.wait(lambda c: [r['color'] for r in c.rows('book_notes') if r['type'] == 'annotation'] == ['green'])
+
     def test_offline_and_back(self):
         env = self.c.env(); self.c.mode('down')
         with S.AppLoad(self.tablet, [F.MOBY], env=env) as a:

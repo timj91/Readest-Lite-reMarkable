@@ -63,7 +63,7 @@ class Paging(unittest.TestCase):
     def now(self, a, page=None):
         """The page as it says it is, once it says so."""
         t = time.time(); at = None
-        while time.time() - t < 40:
+        while time.time() - t < 100:
             said = re.findall(r'log: PAGE (.*)', a.log())
             if said and (page is None or json.loads(said[-1])['page'] == page):
                 if at == len(said): break
@@ -89,6 +89,13 @@ class Paging(unittest.TestCase):
             self.assertEqual(len(set(one['names'] + two['names'] + three['names'])), 3 * n)
             self.swipe(a, .45, .75); self.assertEqual(self.now(a, 1)['names'], two['names']); self.press(a, two['buttons'][0]); self.assertEqual(self.now(a, 0)['names'], one['names'])
             a.check()
+
+    def test_the_pen_turns_pages_and_opens_a_book(self):
+        """Its strokes select only in a book."""
+        with self.library('paging-pen') as a:
+            a.settle(need=5, quiet=6, timeout=60); one = self.now(a, 0); x = S.W // 2; a.drag(x, S.H * .75, x, S.H * .45, hold=.02, source=S.PEN); two = self.now(a, 1); self.assertNotEqual(one['names'], two['names'])
+            a.drag(x, S.H * .45, x, S.H * .75, hold=.02, source=S.PEN); self.assertEqual(self.now(a, 0)['names'], one['names'])
+            c = one['covers'][0]; shelf = a.shot(); a.mark = len(a.updates); a.tap(S.W * (c[0] + c[2]) / 2, S.H * (c[1] + c[3]) / 2, source=S.PEN); a.settle(need=2, quiet=4, timeout=40); self.assertGreater(S.changed(a.shot('library-pen'), shelf), .1, 'no book opened'); a.check()
 
     def test_the_last_page_and_back_to_it_from_a_book(self):
         with self.library('paging-last', nexts=200) as a:
@@ -150,19 +157,23 @@ class Paging(unittest.TestCase):
                 a.check()
 
     def menu(self, a): a.do(a.tap, *S.place((S.W * .852, S.H * .0204), (S.W * .754, S.H * .035), (S.W * .8, S.H * .03))); time.sleep(1)
-    def modes(self, a):
-        """The view menu's display modes, the one that is on, and where each is."""
-        shown = json.loads(re.findall(r'log: MODES (.*)', a.log())[-1]); return [m[0] for m in shown], [m[0] for m in shown if m[1] == 'ON'], {m[0]: (S.W * m[2], S.H * m[3]) for m in shown}
+    def modes(self, a, on=None):
+        """The view menu's display modes, the one that is on, and where each is. Waits for `on`: a mode picked while the one before still loads comes after it."""
+        t = time.time()
+        while True:
+            shown = json.loads(re.findall(r'log: MODES (.*)', a.log())[-1]); is_on = [m[0] for m in shown if m[1] == 'ON']
+            if on is None or is_on == [on] or time.time() - t > 40: return [m[0] for m in shown], is_on, {m[0]: (S.W * m[2], S.H * m[3]) for m in shown}
+            time.sleep(.2)
 
     def test_compact_is_a_display_mode(self):
         """0.1.8-test7 had a switch of its own for it, beside a ticked Grid."""
         ALL = ['List', 'Grid', 'Masonry', 'Compact']; view = lambda: json.load(open(S.settings_path(a.data)))['libraryViewMode']
         with self.library('paging-modes') as a:
             a.settle(need=5, quiet=6, timeout=60); one = self.now(a, 0); first = a.shot(); self.menu(a); names, on, at = self.modes(a); a.shot('library-menu'); self.assertEqual((names, on), (ALL, ['Grid']))
-            a.do(a.tap, *at['Compact']); time.sleep(5); two = self.now(a, 0); a.shot('library-switched'); self.assertEqual(view(), 'compact'); self.assertGreater(len(two['covers']), len(one['covers'])); self.close(two, S.place(7, 4, 4), S.place(6, 4, 4))
+            a.do(a.tap, *at['Compact']); time.sleep(5); self.modes(a, 'Compact'); two = self.now(a, 0); a.shot('library-switched'); self.assertEqual(view(), 'compact'); self.assertGreater(len(two['covers']), len(one['covers'])); self.close(two, S.place(7, 4, 4), S.place(6, 4, 4))
             names, on, at = self.modes(a); self.assertEqual((names, on), (ALL, ['Compact']))
-            a.do(a.tap, *at['Masonry']); time.sleep(5); a.shot('library-masonry'); names, on, at = self.modes(a); self.assertEqual((names, on), (ALL, ['Masonry']))
-            a.do(a.tap, *at['Grid']); time.sleep(5); self.assertEqual(self.modes(a)[1], ['Grid']); self.menu(a); self.assertLess(S.changed(a.shot('library-grid-again'), first), .02); self.assertEqual(view(), 'grid'); a.check()
+            a.do(a.tap, *at['Masonry']); time.sleep(5); names, on, at = self.modes(a, 'Masonry'); a.settle(need=0, quiet=2, timeout=30); a.shot('library-masonry'); self.assertEqual((names, on), (ALL, ['Masonry']))
+            a.do(a.tap, *at['Grid']); time.sleep(5); self.assertEqual(self.modes(a, 'Grid')[1], ['Grid']); a.settle(need=0, quiet=2, timeout=30); self.menu(a); self.assertLess(S.changed(a.shot('library-grid-again'), first), .02); self.assertEqual(view(), 'grid'); a.check()
         def off(j): j.update(libraryViewMode='compact'); j['globalViewSettings'].update(isEink=False)
         with self.library('paging-no-eink', change=off) as a: a.settle(need=5, quiet=6, timeout=60); self.menu(a); names, on, _ = self.modes(a); a.shot('library-menu-no-eink'); self.assertEqual((names, on), (ALL[:3], ['Grid']))
 

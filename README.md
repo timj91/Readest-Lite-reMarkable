@@ -26,6 +26,7 @@ Taken in an emulator at the Move's screen size. Colors are softer on the device.
 - Syncs books, reading position, highlights, and notes with Readest, in both directions.
 - Highlights in five colors with a finger or the pen. Black and white on the reMarkable 1 and 2.
 - Turns Wi-Fi on to sync and off again afterwards. Page turns never turn it on. Flight mode is respected.
+- Starts from AppLoad, and on the Paper Pro and the Move also from the tablet's own menu.
 - Changes no system files.
 
 PDF files and handwriting are not supported. See [known gaps](docs/known-gaps.md).
@@ -34,8 +35,8 @@ PDF files and handwriting are not supported. See [known gaps](docs/known-gaps.md
 
 | Tablet | Status |
 | --- | --- |
-| reMarkable Paper Pro Move ("Move" below) | Version 0.1.3 was tested on the device, OS 3.29. An earlier test build of 0.1.8 was checked on the device. |
-| reMarkable Paper Pro | Version 0.1.3 was tested on the device, OS 3.29. A test build of 0.1.7 was tried on the device. |
+| reMarkable Paper Pro Move ("Move" below) | Version 0.1.3 was tested on the device, OS 3.29. Test builds of 0.1.9 were used on the device. |
+| reMarkable Paper Pro | Version 0.1.3 was tested on the device, OS 3.29. 0.1.8 and test builds of 0.1.9 were used on the device. |
 | reMarkable 2 | Not tested on a device. Version 0.1.3 was tested in an emulator. Later versions are built, but not tested. |
 | reMarkable 1 | Not tested on a device. Version 0.1.3 was tested in an emulator. Later versions are built, but not tested. |
 
@@ -62,7 +63,11 @@ sh install.sh
 
 The script first checks the tablet: model, OS version, AppLoad and its version, and free space. It stops if something is missing or too old, and says how to fix it. Then it asks, downloads the right file, installs it, and verifies it. To run only the checks, use `sh install.sh --check`.
 
-When it's done, open AppLoad on the tablet, tap **Reload**, then **Readest Lite**.
+On a Paper Pro or a Move with OS 3.29, the script then asks whether to put **Readest** in the tablet's own menu, under AppLoad. This is optional. It restarts the tablet's screens once, and the script takes the menu line out again if something goes wrong. See [the menu line](docs/install.md#readest-in-the-tablets-menu).
+
+To start the app from AppLoad, open AppLoad, tap **Reload**, then **Readest Lite**.
+
+To remove everything, use `sh install.sh --remove`.
 
 To install by hand, or from Windows, use the files on the [Releases](https://github.com/timj91/Readest-Lite-reMarkable/releases) page: `readest-lite-paper-pro.tar.gz` works for both the Paper Pro and the Move, and `readest-lite-rm1-rm2.tar.gz` is for the reMarkable 1 and 2. The [install guide](docs/install.md) has the steps, and covers updating, removing, and troubleshooting.
 

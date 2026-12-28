@@ -1,3 +1,60 @@
+diff --git a/apps/readest-app/src/__tests__/app/reader/hooks/useNotesSync-koreader-pull.test.tsx b/apps/readest-app/src/__tests__/app/reader/hooks/useNotesSync-koreader-pull.test.tsx
+index e990d93..a0e10cd 100644
+--- a/apps/readest-app/src/__tests__/app/reader/hooks/useNotesSync-koreader-pull.test.tsx
++++ b/apps/readest-app/src/__tests__/app/reader/hooks/useNotesSync-koreader-pull.test.tsx
+@@ -56,7 +56,11 @@ vi.mock('@/store/bookDataStore', () => ({
+ }));
+ 
+ vi.mock('@/store/readerStore', () => ({
+-  useReaderStore: h.makeStore({ getView: h.getView, getViewsById: () => [] }),
++  useReaderStore: h.makeStore({
++    getView: h.getView,
++    getViewsById: () => [],
++    getViewState: () => null,
++  }),
+ }));
+ 
+ import { useNotesSync } from '@/app/reader/hooks/useNotesSync';
+diff --git a/apps/readest-app/src/__tests__/components/MenuItem-labels.test.tsx b/apps/readest-app/src/__tests__/components/MenuItem-labels.test.tsx
+new file mode 100644
+index 0000000..4a0022d
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/components/MenuItem-labels.test.tsx
+@@ -0,0 +1,34 @@
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, describe, expect, it, vi } from 'vitest';
++import MenuItem from '@/components/MenuItem';
++import { syncTimeSamples } from '@/utils/time';
++
++vi.mock('@/hooks/useTranslation', () => ({ useTranslation: () => (s: string) => s }));
++vi.mock('@/hooks/useResponsiveSize', () => ({ useResponsiveSize: (n: number) => n }));
++afterEach(cleanup);
++
++describe('a menu row whose label changes', () => {
++  it('keeps room for each label, out of sight and unspoken', () => {
++    render(<MenuItem label='Syncing…' labels={['Syncing…', 'Synced a few seconds ago']} />);
++    expect(screen.getByRole('menuitem', { name: 'Syncing…' })).toBeTruthy();
++    const room = screen.getByText('Synced a few seconds ago');
++    expect(room.getAttribute('aria-hidden')).toBe('true');
++    expect(room.className).toMatch(/\bh-0\b/);
++  });
++
++  it('knows every length of time a sync can be ago', () => {
++    expect(syncTimeSamples()).toEqual([
++      'a few seconds ago',
++      'a minute ago',
++      '44 minutes ago',
++      'an hour ago',
++      '21 hours ago',
++      'a day ago',
++      '25 days ago',
++      'a month ago',
++      '10 months ago',
++      'a year ago',
++      '32 years ago',
++    ]);
++  });
++});
 diff --git a/apps/readest-app/src/__tests__/services/unsentSync.test.ts b/apps/readest-app/src/__tests__/services/unsentSync.test.ts
 new file mode 100644
 index 0000000..2081f4b
@@ -232,6 +289,45 @@ index 0000000..b928f1a
 +    expect(await wakeWifi()).toBe(true);
 +  });
 +});
+diff --git a/apps/readest-app/src/__tests__/store/bookSyncStore.test.ts b/apps/readest-app/src/__tests__/store/bookSyncStore.test.ts
+new file mode 100644
+index 0000000..6b6b9ec
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/store/bookSyncStore.test.ts
+@@ -0,0 +1,33 @@
++import { beforeEach, describe, expect, it } from 'vitest';
++import { useBookSyncStore } from '@/store/bookSyncStore';
++
++const state = () => useBookSyncStore.getState().byBook['book-1'];
++const { runSync, noteSynced } = useBookSyncStore.getState();
++
++describe('a sync the reader asked for', () => {
++  beforeEach(() => useBookSyncStore.setState({ byBook: {} }));
++
++  it('runs until it is over, and tells when the cloud answered', async () => {
++    const before = Date.now();
++    await runSync('book-1', async () => {
++      expect(state()).toMatchObject({ running: true, failed: false });
++      noteSynced('book-1');
++    });
++    expect(state()).toMatchObject({ running: false, failed: false });
++    expect(state()!.syncedAt).toBeGreaterThanOrEqual(before);
++  });
++
++  it('failed if the cloud never answered, until a later sync gets through', async () => {
++    await runSync('book-1', async () => {});
++    expect(state()).toMatchObject({ running: false, failed: true });
++    noteSynced('book-1');
++    expect(state()!.failed).toBe(false);
++  });
++
++  it('does not run twice at once', async () => {
++    let runs = 0;
++    const once = () => runSync('book-1', async () => void runs++);
++    await Promise.all([once(), once()]);
++    expect(runs).toBe(1);
++  });
++});
 diff --git a/apps/readest-app/src/app/auth/components/EmailPasswordAuth.tsx b/apps/readest-app/src/app/auth/components/EmailPasswordAuth.tsx
 index 7e423b0..3585a67 100644
 --- a/apps/readest-app/src/app/auth/components/EmailPasswordAuth.tsx
@@ -411,24 +507,142 @@ index c2fb290..0da9810 100644
      } catch (err) {
        console.error('Error updating new books:', err);
      } finally {
+diff --git a/apps/readest-app/src/app/reader/components/ReaderContent.tsx b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+index 63b2737..af9620c 100644
+--- a/apps/readest-app/src/app/reader/components/ReaderContent.tsx
++++ b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
+@@ -10,6 +10,7 @@ import { useEnv } from '@/context/EnvContext';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { flushPendingLibrarySave, useBookDataStore } from '@/store/bookDataStore';
+ import { useLibraryStore } from '@/store/libraryStore';
++import { useReaderProgressStore } from '@/store/readerProgressStore';
+ import { useReaderStore } from '@/store/readerStore';
+ import { useSidebarStore } from '@/store/sidebarStore';
+ import { useAndroidGamepadConnection } from '@/hooks/useAndroidGamepadConnection';
+@@ -19,6 +20,9 @@ import { SystemSettings } from '@/types/settings';
+ import { parseOpenWithFiles } from '@/helpers/openWith';
+ import { getCurrentWindow } from '@tauri-apps/api/window';
+ import { UnlistenFn } from '@tauri-apps/api/event';
++import { hasUnsent, sendUnsent } from '@/services/unsentSync';
++import { managesWifi, wakeWifi } from '@/services/wifi';
++import { doneWithKeptScreen, showKeptScreen } from '@/utils/keptScreen';
+ import { tauriHandleClose, tauriHandleOnCloseWindow } from '@/utils/window';
+ import { isTauriAppPlatform } from '@/services/environment';
+ import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
+@@ -276,8 +280,8 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     }
+ 
+     let unlistenOnCloseWindow: Promise<UnlistenFn>;
+-    if (appService?.hasWindow) {
+-      unlistenOnCloseWindow = tauriHandleOnCloseWindow(handleCloseBooks).catch((error) => {
++    if (appService?.hasWindow || managesWifi()) {
++      unlistenOnCloseWindow = tauriHandleOnCloseWindow(closeAndSync).catch((error) => {
+         console.info('Failed to register close-window listener:', error);
+         return () => {};
+       });
+@@ -302,11 +306,15 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+   // keep the window open with the book already torn down. Its other saves then
+   // fail as well: they share the question, and a No stands for all of them.
+   const retrySaveRef = useRef<Promise<boolean> | undefined>(undefined);
++  // A tablet takes the window away before the app may close: nobody is left to ask.
++  const windowGoneRef = useRef(false);
+   const saveOrAsk = async (save: () => Promise<void>) => {
+     try {
+       await save();
+     } catch (error) {
+       console.error('Failed to save on closing:', error);
++      if (windowGoneRef.current) return;
++      doneWithKeptScreen();
+       retrySaveRef.current ??= appService?.ask(
+         _('Your latest changes could not be saved. Try again before closing?'),
+       );
+@@ -454,6 +462,20 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     return closingBooksRef.current;
+   };
+ 
++  // The app is closing, with its window already gone on a tablet that has Wi-Fi off: what was read
++  // still goes out, within reason. What doesn't get through goes at the next start.
++  const closeAndSync = async () => {
++    windowGoneRef.current = managesWifi();
++    await handleCloseBooks();
++    if (!hasUnsent() || !appService) return;
++    const within = (ms: number, work: Promise<void>) =>
++      Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, ms))]);
++    const sync = async () => {
++      if (await wakeWifi()) await within(15_000, sendUnsent(appService, true));
++    };
++    await within(50_000, sync());
++  };
++
+   // Leave once (B is easy to press twice): the reader is still mounted while the
+   // books close and then while the library loads. Only a leave that didn't
+   // happen can be tried again.
+@@ -486,6 +508,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+         }
+         await getCurrentWindow().close();
+       } else {
++        showKeptScreen();
+         await leaveToLibrary(async () => {
+           await closeBooks(true);
+           navigateBackToLibrary();
+@@ -508,6 +531,7 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     };
+     await runNotebookTransition([bookKey], async () => {
+       const isLastBook = bookKeys.every((key) => key === bookKey);
++      if (isLastBook) showKeptScreen();
+       // Without windows, closing the last book always returns to the library.
+       if (isLastBook && !appService?.hasWindow) {
+         await leaveToLibrary(async () => {
+@@ -550,6 +574,12 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
+     return () => openingView.removeEventListener('relocate', shown);
+   }, [openingView]);
+ 
++  // The page is worth a refresh once it has its place in the book too, or an error to show.
++  const firstPageShown = useReaderProgressStore((s) => !!s.progresses[bookKeys?.[0] ?? '']);
++  useEffect(() => {
++    if (firstPageShown || errorLoading) doneWithKeptScreen();
++  }, [firstPageShown, errorLoading]);
++
+   // A book parsed before the spinner's delay ends is as quick as a reopen, and
+   // a book another replaces before its first page (Open With) is gone.
+   const openedQuickly =
 diff --git a/apps/readest-app/src/app/reader/components/ViewMenu.tsx b/apps/readest-app/src/app/reader/components/ViewMenu.tsx
-index 0341321..9a6e375 100644
+index 0341321..9d4067a 100644
 --- a/apps/readest-app/src/app/reader/components/ViewMenu.tsx
 +++ b/apps/readest-app/src/app/reader/components/ViewMenu.tsx
-@@ -178,7 +178,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
+@@ -29,6 +29,7 @@ import { useAuth } from '@/context/AuthContext';
+ import { useThemeStore } from '@/store/themeStore';
+ import { useReaderStore } from '@/store/readerStore';
+ import { useBookConfig, useBookData } from '@/store/bookDataStore';
++import { useBookSyncStore } from '@/store/bookSyncStore';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { useCloudSyncStatus } from '@/hooks/useCloudSyncStatus';
+@@ -178,7 +179,10 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
      // `sync-book-progress` alone, which only useProgressSync (Readest Cloud)
      // and useHardcoverSync listen for — so for a third-party-only user the row
      // did nothing at all.
 -    eventDispatcher.dispatch('sync-book-progress', { bookKey });
-+    eventDispatcher.dispatch('sync-book-progress', { bookKey, manual: true });
++    const { runSync } = useBookSyncStore.getState();
++    void runSync(bookKey, () =>
++      eventDispatcher.dispatch('sync-book-progress', { bookKey, manual: true }),
++    );
      eventDispatcher.dispatch('flush-notion-sync', { bookKey });
      eventDispatcher.dispatch('flush-obsidian-sync', { bookKey });
      eventDispatcher.dispatch('push-file-sync', { bookKey });
+@@ -612,6 +616,7 @@ const ViewMenu: React.FC<ViewMenuProps> = ({
+ 
+       <MenuItem
+         label={syncStatus.label}
++        labels={syncStatus.labels}
+         description={
+           // Which provider the status belongs to. Only worth saying when a
+           // third-party backend is in play — with Readest Cloud alone the row
 diff --git a/apps/readest-app/src/app/reader/hooks/useNotesSync.ts b/apps/readest-app/src/app/reader/hooks/useNotesSync.ts
-index 57b1f5f..0bf58fc 100644
+index 57b1f5f..47e4d9e 100644
 --- a/apps/readest-app/src/app/reader/hooks/useNotesSync.ts
 +++ b/apps/readest-app/src/app/reader/hooks/useNotesSync.ts
-@@ -1,15 +1,19 @@
+@@ -1,15 +1,20 @@
  import { useCallback, useEffect, useRef } from 'react';
  import { useAuth } from '@/context/AuthContext';
 +import { getInitializedAppService } from '@/services/environment';
@@ -444,21 +658,22 @@ index 57b1f5f..0bf58fc 100644
  import { getIndexFromCfi } from '@/utils/cfi';
  import { getCFIFromPageText, needsPageTextAnchor } from '@/utils/pageTextAnchor';
 +import { clearUnsent, isUnsent, markUnsent } from '@/services/unsentSync';
++import { eventDispatcher } from '@/utils/event';
 +import { managesWifi, wakeWifi } from '@/services/wifi';
  import { incomingNoteWins, latestChangeAt, nextBooknoteStamp } from '@/utils/booknoteStamp';
  import { removeBookNoteOverlays } from '../utils/annotatorUtil';
  
-@@ -241,37 +245,48 @@ export const useNotesSync = (bookKey: string) => {
+@@ -241,37 +246,63 @@ export const useNotesSync = (bookKey: string) => {
      };
    }, [user, bookKey, lastSyncedAtNotes, getConfig, getBookData]);
  
-+  const syncNewNotes = () => {
++  const syncNewNotes = async () => {
 +    const book = getBookData(bookKey)?.book;
 +    const newNotes = getNewNotes();
 +    if (newNotes.notes?.length) {
 +      // Stamped with this copy's hashes only now: until here the hash says
 +      // which copy a note came from, and so whether it wants back-filling.
-+      populateXPointersForPush(newNotes.notes).then((filled) => {
++      await populateXPointersForPush(newNotes.notes).then((filled) => {
 +        const enriched = filled.map((note) => ({
 +          ...note,
 +          bookHash: book?.hash,
@@ -469,7 +684,7 @@ index 57b1f5f..0bf58fc 100644
 +            pushedAtRef.current.set(note.id, latestChangeAt(note));
 +          }
 +        });
-+        syncNotes(enriched, book?.hash, book?.metaHash, 'both').then((pushed) => {
++        return syncNotes(enriched, book?.hash, book?.metaHash, 'both').then((pushed) => {
 +          if (pushed && book) clearUnsent(book.hash, 'notes');
 +          if (pushed !== false) return;
 +          // What the tries worked out went with the push: try again.
@@ -480,9 +695,24 @@ index 57b1f5f..0bf58fc 100644
 +        });
 +      });
 +    } else {
-+      syncNotes(newNotes.notes, book?.hash, book?.metaHash, 'both');
++      await syncNotes(newNotes.notes, book?.hash, book?.metaHash, 'both');
 +    }
 +  };
++  const syncNewNotesRef = useRef(syncNewNotes);
++  syncNewNotesRef.current = syncNewNotes;
++
++  // The reader asked for a sync: the notes go and come too. `useProgressSync`, which hears of it
++  // as well, asks the reader about Wi-Fi and says why there is none.
++  useEffect(() => {
++    if (!managesWifi()) return;
++    const handleSync = async (event: CustomEvent) => {
++      const { bookKey: syncBookKey, manual } = event.detail;
++      if (!manual || syncBookKey !== bookKey || !user) return;
++      if (await wakeWifi()) await syncNewNotesRef.current();
++    };
++    eventDispatcher.on('sync-book-progress', handleSync);
++    return () => eventDispatcher.off('sync-book-progress', handleSync);
++  }, [bookKey, user]);
 +
    // eslint-disable-next-line react-hooks/exhaustive-deps
    const handleAutoSync = useCallback(
@@ -514,15 +744,15 @@ index 57b1f5f..0bf58fc 100644
 -            });
 +        if (managesWifi()) {
 +          void wakeWifi().then((woken) => {
-+            if (woken) syncNewNotes();
++            if (woken) void syncNewNotes();
            });
          } else {
 -          syncNotes(newNotes.notes, book?.hash, book?.metaHash, 'both');
-+          syncNewNotes();
++          void syncNewNotes();
          }
        },
        SYNC_NOTES_INTERVAL_SEC * 1000,
-@@ -289,10 +304,20 @@ export const useNotesSync = (bookKey: string) => {
+@@ -289,10 +320,20 @@ export const useNotesSync = (bookKey: string) => {
      // Until useSync is ready its syncNotes drops the push, and the one anchor
      // try a highlight gets each session would go with it.
      if (!hasLocation || !user || !useSyncInited) return;
@@ -543,7 +773,7 @@ index 57b1f5f..0bf58fc 100644
    useEffect(() => {
      // A local copy that won the merge still takes the reply's xpointers and
      // anchor for the same range, or it would look unanchored and be stamped and
-@@ -397,6 +422,17 @@ export const useNotesSync = (bookKey: string) => {
+@@ -397,6 +438,17 @@ export const useNotesSync = (bookKey: string) => {
        // Answered: later copies of these notes are ordinary changes.
        convertedNotes.forEach((note) => pushedAtRef.current.delete(note.id));
        setConfig(bookKey, { booknotes: mergedNotes });
@@ -688,19 +918,133 @@ index 0425428..6d071b2 100644
      }
      // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [syncedConfigs]);
+diff --git a/apps/readest-app/src/components/MenuItem.tsx b/apps/readest-app/src/components/MenuItem.tsx
+index fff0bdc..7beea8a 100644
+--- a/apps/readest-app/src/components/MenuItem.tsx
++++ b/apps/readest-app/src/components/MenuItem.tsx
+@@ -7,6 +7,8 @@ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
+ 
+ interface MenuItemProps {
+   label: string;
++  /** What the label may change to while the menu is open: the menu is wide enough for each from the start. */
++  labels?: string[];
+   toggled?: boolean;
+   description?: string;
+   tooltip?: string;
+@@ -28,6 +30,7 @@ interface MenuItemProps {
+ 
+ const MenuItem: React.FC<MenuItemProps> = ({
+   label,
++  labels,
+   toggled,
+   description,
+   tooltip,
+@@ -82,6 +85,15 @@ const MenuItem: React.FC<MenuItemProps> = ({
+             style={{ minWidth: 0 }}
+           >
+             {label}
++            {labels?.map((text) => (
++              <span
++                key={text}
++                aria-hidden='true'
++                className='pointer-events-none invisible block h-0 overflow-hidden whitespace-nowrap'
++              >
++                {text}
++              </span>
++            ))}
+           </span>
+         </div>
+         {shortcut && (
+diff --git a/apps/readest-app/src/hooks/useCloudSyncStatus.ts b/apps/readest-app/src/hooks/useCloudSyncStatus.ts
+index 48bfca8..dce5140 100644
+--- a/apps/readest-app/src/hooks/useCloudSyncStatus.ts
++++ b/apps/readest-app/src/hooks/useCloudSyncStatus.ts
+@@ -3,9 +3,10 @@ import { useAuth } from '@/context/AuthContext';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { useFileSyncStore } from '@/store/fileSyncStore';
+ import { useHardcoverSyncStore } from '@/store/hardcoverSyncStore';
++import { useBookSyncStore } from '@/store/bookSyncStore';
+ import { isHardcoverConnected } from '@/services/hardcover/hardcoverConnection';
+ import { useTranslation } from '@/hooks/useTranslation';
+-import { formatSyncTimeFromNow } from '@/utils/time';
++import { formatSyncTimeFromNow, syncTimeSamples } from '@/utils/time';
+ import {
+   cloudProviderDisplayName,
+   isReadestCloudEnabled,
+@@ -45,6 +46,8 @@ export interface CloudSyncStatus {
+   needsSignIn: boolean;
+   /** Ready-to-render status line for a menu row. */
+   label: string;
++  /** Everything the line can say while it is shown, so that its menu can keep its size. */
++  labels: string[];
+ }
+ 
+ /**
+@@ -80,6 +83,8 @@ export const useCloudSyncStatus = (nativeLastSyncedAt = 0, bookKey?: string): Cl
+     bookKey ? state.byBook[bookKey] : undefined,
+   );
+ 
++  const bookSync = useBookSyncStore((state) => (bookKey ? state.byBook[bookKey] : undefined));
++
+   return useMemo(() => {
+     const readestEnabled = isReadestCloudEnabled(settings);
+     // Only backends that can actually run. A web Google Drive whose token
+@@ -94,11 +99,10 @@ export const useCloudSyncStatus = (nativeLastSyncedAt = 0, bookKey?: string): Cl
+             {
+               kind: 'readest' as const,
+               name: cloudProviderDisplayName('readest'),
+-              lastSyncedAt: nativeLastSyncedAt,
+-              // The native channel reports neither in-flight nor failed state
+-              // per book; its row is a timestamp only.
+-              syncing: false,
+-              failed: false,
++              // Only a sync the reader asked for in the book reports its state.
++              lastSyncedAt: Math.max(nativeLastSyncedAt, bookSync?.syncedAt ?? 0),
++              syncing: !!bookSync?.running,
++              failed: !!bookSync?.failed,
+             },
+           ]
+         : []),
+@@ -138,7 +142,16 @@ export const useCloudSyncStatus = (nativeLastSyncedAt = 0, bookKey?: string): Cl
+             ? _('Synced {{time}}', { time: formatSyncTimeFromNow(lastSyncedAt) })
+             : _('Never synced');
+ 
+-    return { providers, syncing, failed, lastSyncedAt, needsSignIn, label };
++    const labels = needsSignIn
++      ? []
++      : [
++          _('Syncing…'),
++          _('Sync failed'),
++          _('Never synced'),
++          ...syncTimeSamples().map((time) => _('Synced {{time}}', { time })),
++        ];
++
++    return { providers, syncing, failed, lastSyncedAt, needsSignIn, label, labels };
+   }, [
+     _,
+     user,
+@@ -148,6 +161,7 @@ export const useCloudSyncStatus = (nativeLastSyncedAt = 0, bookKey?: string): Cl
+     nativeLastSyncedAt,
+     bookKey,
+     hardcoverSync,
++    bookSync,
+   ]);
+ };
+ 
 diff --git a/apps/readest-app/src/hooks/useSync.ts b/apps/readest-app/src/hooks/useSync.ts
-index 0b2d0da..094f4d4 100644
+index 0b2d0da..b12e171 100644
 --- a/apps/readest-app/src/hooks/useSync.ts
 +++ b/apps/readest-app/src/hooks/useSync.ts
-@@ -13,6 +13,7 @@ import { transformBookNoteFromDB } from '@/utils/transform';
+@@ -13,6 +13,8 @@ import { transformBookNoteFromDB } from '@/utils/transform';
  import { transformBookFromDB } from '@/utils/transform';
  import { DBBook, DBBookConfig, DBBookNote } from '@/types/records';
  import { Book, BookConfig, BookDataRecord, BookNote } from '@/types/book';
 +import { managesWifi, wakeWifi } from '@/services/wifi';
++import { useBookSyncStore } from '@/store/bookSyncStore';
  import { navigateToLogin } from '@/utils/nav';
  import { useReaderStore } from '@/store/readerStore';
  
-@@ -57,7 +58,6 @@ export const countSyncedRecords = (
+@@ -57,7 +59,6 @@ export const countSyncedRecords = (
    if (!records?.length) return 0;
    return records.filter((rec) => !rec.deleted_at && (type !== 'books' || !!rec.uploaded_at)).length;
  };
@@ -708,7 +1052,7 @@ index 0b2d0da..094f4d4 100644
  const FLOW_KINDS = { books: 'books', configs: 'progress', notes: 'notes' } as const;
  
  // Book rows are metadata: their files are counted by the transfer manager.
-@@ -171,7 +171,8 @@ export function useSync(bookKey?: string) {
+@@ -171,7 +172,8 @@ export function useSync(bookKey?: string) {
      if (bookKey && !config?.location) return;
      if (lastSyncedAtInited) return;
  
@@ -718,7 +1062,7 @@ index 0b2d0da..094f4d4 100644
      const lastSyncedConfigsAt = config?.lastSyncedAtConfig ?? settings.lastSyncedAtConfigs ?? 0;
      const lastSyncedNotesAt = config?.lastSyncedAtNotes ?? settings.lastSyncedAtNotes ?? 0;
      const now = Date.now();
-@@ -220,6 +221,8 @@ export function useSync(bookKey?: string) {
+@@ -220,6 +222,8 @@ export function useSync(bookKey?: string) {
        if (type === 'books' && !bookId && !metaHash) {
          records = await pullBooksPaged(
            async (cursor, limit) => {
@@ -727,7 +1071,7 @@ index 0b2d0da..094f4d4 100644
              const result = await syncClient.pullChanges(cursor, type, undefined, undefined, limit);
              return (result as unknown as Record<string, BookDataRecord[] | null | undefined>)[type];
            },
-@@ -229,6 +232,7 @@ export function useSync(bookKey?: string) {
+@@ -229,6 +233,7 @@ export function useSync(bookKey?: string) {
              // resumes from the last page instead of restarting from `since`.
              setLastSyncedAt(cursor);
              const settings = useSettingsStore.getState().settings;
@@ -735,7 +1079,15 @@ index 0b2d0da..094f4d4 100644
              settings.lastSyncedAtBooks = cursor;
              setSettings(settings);
            },
-@@ -284,7 +288,10 @@ export function useSync(bookKey?: string) {
+@@ -237,6 +242,7 @@ export function useSync(bookKey?: string) {
+         const result = await syncClient.pullChanges(since, type, bookId, metaHash);
+         records = (result as unknown as Record<string, BookDataRecord[] | null | undefined>)[type];
+       }
++      if (bookKey) useBookSyncStore.getState().noteSynced(bookKey);
+       setSyncResult({ ...syncResult, [type]: records });
+       // A pull looks back further than the cursor, so it brings records again.
+       const seenUpTo = lastSeenAt(type, bookId);
+@@ -284,7 +290,10 @@ export function useSync(bookKey?: string) {
        if (err instanceof Error) {
          // Read live store settings, not the stale hook closure (see below).
          const latest = useSettingsStore.getState().settings;
@@ -747,7 +1099,15 @@ index 0b2d0da..094f4d4 100644
            latest.keepLogin = false;
            setSettings(latest);
            navigateToLogin(router);
-@@ -361,8 +368,9 @@ export function useSync(bookKey?: string) {
+@@ -313,6 +322,7 @@ export function useSync(bookKey?: string) {
+ 
+     try {
+       const result = await syncClient.pushChanges(payload);
++      if (bookKey) useBookSyncStore.getState().noteSynced(bookKey);
+       setSyncResult(result);
+       for (const type of pushedTypes) {
+         const seenUpTo = lastSeenAt(type, bookKey);
+@@ -361,8 +371,9 @@ export function useSync(bookKey?: string) {
      async (bookConfigs?: BookConfig[], bookId?: string, metaHash?: string, op: SyncOp = 'both') => {
        if (!bookId && !lastSyncedAtInited) return;
        if (!isSyncCategoryEnabled('progress')) return;
@@ -758,7 +1118,7 @@ index 0b2d0da..094f4d4 100644
          if (pushed && bookId && bookKey) {
            setConfig(bookKey, { lastPushedAtConfig: Date.now() });
          }
-@@ -377,6 +385,7 @@ export function useSync(bookKey?: string) {
+@@ -377,6 +388,7 @@ export function useSync(bookKey?: string) {
            metaHash,
          );
        }
@@ -1087,6 +1447,56 @@ index 0000000..14bfbeb
 +  if (waited || announce) window.dispatchEvent(new Event('online'));
 +  return true;
 +};
+diff --git a/apps/readest-app/src/store/bookSyncStore.ts b/apps/readest-app/src/store/bookSyncStore.ts
+new file mode 100644
+index 0000000..06881ba
+--- /dev/null
++++ b/apps/readest-app/src/store/bookSyncStore.ts
+@@ -0,0 +1,44 @@
++import { create } from 'zustand';
++
++interface BookSync {
++  /** A sync the reader asked for is running, the wait for a connection included. */
++  running: boolean;
++  /** When the cloud last answered for this book, with something new or not. */
++  syncedAt: number;
++  failed: boolean;
++}
++
++interface BookSyncState {
++  byBook: Record<string, BookSync>;
++  noteSynced: (bookKey: string) => void;
++  /** Runs a sync the reader asked for. It failed if the cloud never answered meanwhile. */
++  runSync: (bookKey: string, sync: () => Promise<unknown>) => Promise<void>;
++}
++
++const NONE: BookSync = { running: false, syncedAt: 0, failed: false };
++
++/**
++ * Readest Cloud's sync of the open books, for the View menu's row. The stamps in a book's config
++ * are cursors: they stay where they are when a sync finds nothing new.
++ */
++export const useBookSyncStore = create<BookSyncState>((set, get) => {
++  const update = (bookKey: string, change: Partial<BookSync>) =>
++    set(({ byBook }) => ({
++      byBook: { ...byBook, [bookKey]: { ...(byBook[bookKey] ?? NONE), ...change } },
++    }));
++  return {
++    byBook: {},
++    noteSynced: (bookKey) => update(bookKey, { syncedAt: Date.now(), failed: false }),
++    runSync: async (bookKey, sync) => {
++      if (get().byBook[bookKey]?.running) return;
++      const startedAt = Date.now();
++      update(bookKey, { running: true, failed: false });
++      try {
++        await sync();
++      } finally {
++        const { syncedAt = 0 } = get().byBook[bookKey] ?? {};
++        update(bookKey, { running: false, failed: syncedAt < startedAt });
++      }
++    },
++  };
++});
 diff --git a/apps/readest-app/src/types/settings.ts b/apps/readest-app/src/types/settings.ts
 index 661c1b5..a2ec652 100644
 --- a/apps/readest-app/src/types/settings.ts
@@ -1135,63 +1545,20 @@ index a6bc210..497de4b 100644
    'lastSyncedAtConfigs',
    'lastSyncedAtNotes',
    'lastSyncedAtReplicas',
-diff --git a/apps/readest-app/src/app/reader/components/ReaderContent.tsx b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
-index 63b2737..5c04c63 100644
---- a/apps/readest-app/src/app/reader/components/ReaderContent.tsx
-+++ b/apps/readest-app/src/app/reader/components/ReaderContent.tsx
-@@ -19,6 +19,8 @@ import { SystemSettings } from '@/types/settings';
- import { parseOpenWithFiles } from '@/helpers/openWith';
- import { getCurrentWindow } from '@tauri-apps/api/window';
- import { UnlistenFn } from '@tauri-apps/api/event';
-+import { hasUnsent, sendUnsent } from '@/services/unsentSync';
-+import { managesWifi, wakeWifi } from '@/services/wifi';
- import { tauriHandleClose, tauriHandleOnCloseWindow } from '@/utils/window';
- import { isTauriAppPlatform } from '@/services/environment';
- import { ttsSessionManager } from '@/services/tts/TTSSessionManager';
-@@ -276,8 +278,8 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
-     }
+diff --git a/apps/readest-app/src/utils/time.ts b/apps/readest-app/src/utils/time.ts
+index 399184e..684144a 100644
+--- a/apps/readest-app/src/utils/time.ts
++++ b/apps/readest-app/src/utils/time.ts
+@@ -50,6 +50,12 @@ export const clampSyncTimeForDisplay = (time: number): number => Math.min(time,
+ export const formatSyncTimeFromNow = (time: number): string =>
+   dayjs(clampSyncTimeForDisplay(time)).fromNow();
  
-     let unlistenOnCloseWindow: Promise<UnlistenFn>;
--    if (appService?.hasWindow) {
--      unlistenOnCloseWindow = tauriHandleOnCloseWindow(handleCloseBooks).catch((error) => {
-+    if (appService?.hasWindow || managesWifi()) {
-+      unlistenOnCloseWindow = tauriHandleOnCloseWindow(closeAndSync).catch((error) => {
-         console.info('Failed to register close-window listener:', error);
-         return () => {};
-       });
-@@ -302,11 +304,14 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
-   // keep the window open with the book already torn down. Its other saves then
-   // fail as well: they share the question, and a No stands for all of them.
-   const retrySaveRef = useRef<Promise<boolean> | undefined>(undefined);
-+  // A tablet takes the window away before the app may close: nobody is left to ask.
-+  const windowGoneRef = useRef(false);
-   const saveOrAsk = async (save: () => Promise<void>) => {
-     try {
-       await save();
-     } catch (error) {
-       console.error('Failed to save on closing:', error);
-+      if (windowGoneRef.current) return;
-       retrySaveRef.current ??= appService?.ask(
-         _('Your latest changes could not be saved. Try again before closing?'),
-       );
-@@ -454,6 +459,20 @@ const ReaderContent: React.FC<{ ids?: string; settings: SystemSettings }> = ({ i
-     return closingBooksRef.current;
-   };
- 
-+  // The app is closing, with its window already gone on a tablet that has Wi-Fi off: what was read
-+  // still goes out, within reason. What doesn't get through goes at the next start.
-+  const closeAndSync = async () => {
-+    windowGoneRef.current = managesWifi();
-+    await handleCloseBooks();
-+    if (!hasUnsent() || !appService) return;
-+    const within = (ms: number, work: Promise<void>) =>
-+      Promise.race([work, new Promise<void>((resolve) => setTimeout(resolve, ms))]);
-+    const sync = async () => {
-+      if (await wakeWifi()) await within(15_000, sendUnsent(appService, true));
-+    };
-+    await within(50_000, sync());
-+  };
++/** What `formatSyncTimeFromNow` can say: one text of each length, for a row that keeps its size. */
++export const syncTimeSamples = (): string[] =>
++  [5, 60, 44 * 60, 3600, 21 * 3600, 86400, 25 * 86400, 30 * 86400, 300 * 86400, 4e7, 1e9].map(
++    (seconds) => dayjs(Date.now() - seconds * 1000).fromNow(),
++  );
 +
-   // Leave once (B is easy to press twice): the reader is still mounted while the
-   // books close and then while the library loads. Only a leave that didn't
-   // happen can be tried again.
+ // Clock-style playback time for the TTS scrubber: m:ss below one hour,
+ // h:mm:ss above. Pass forceHours so both labels of a row share the format
+ // chosen by the total's magnitude and the row never re-layouts when the

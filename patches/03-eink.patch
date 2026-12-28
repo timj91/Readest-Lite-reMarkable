@@ -34,6 +34,219 @@ index 47ab543..9f50f86 100644
 +  fireEvent(handle, pointer('pointerup'));
 +  expect(onEditing).toHaveBeenLastCalledWith(false);
  });
+diff --git a/apps/readest-app/src/__tests__/app/reader/components/SectionInfo.test.tsx b/apps/readest-app/src/__tests__/app/reader/components/SectionInfo.test.tsx
+index 7245410..775bd0f 100644
+--- a/apps/readest-app/src/__tests__/app/reader/components/SectionInfo.test.tsx
++++ b/apps/readest-app/src/__tests__/app/reader/components/SectionInfo.test.tsx
+@@ -1,6 +1,6 @@
+ // @vitest-environment happy-dom
+ import { afterEach, describe, it, expect, vi } from 'vitest';
+-import { act, render } from '@testing-library/react';
++import { act, fireEvent, render } from '@testing-library/react';
+ import SectionInfo from '@/app/reader/components/SectionInfo';
+ import { clearBookProgress, setBookProgress, setPagePreview } from '@/store/readerProgressStore';
+ import type { BookProgress } from '@/types/book';
+@@ -21,12 +21,13 @@ vi.mock('@/store/themeStore', () => ({
+   useThemeStore: () => ({ systemUIVisible: false, statusBarHeight: 0 }),
+ }));
+ 
++const setHoveredBookKey = vi.hoisted(() => vi.fn());
+ vi.mock('@/store/readerStore', () => ({
+   useReaderStore: () => ({
+     hoveredBookKey: '',
+     getView: () => null,
+     getViewSettings: () => ({ marginTopPx: currentMarginTopPx }),
+-    setHoveredBookKey: vi.fn(),
++    setHoveredBookKey,
+   }),
+ }));
+ 
+@@ -93,6 +94,28 @@ describe('SectionInfo title', () => {
+   });
+ });
+ 
++describe('SectionInfo tap on the title', () => {
++  const tap = () => {
++    const { container } = render(<SectionInfo {...baseProps} />);
++    fireEvent.click(container.querySelector('.sectioninfo')!);
++  };
++  afterEach(() => {
++    vi.unstubAllGlobals();
++    setHoveredBookKey.mockReset();
++  });
++
++  it('opens the bars', () => {
++    tap();
++    expect(setHoveredBookKey).toHaveBeenCalledWith('book-1');
++  });
++
++  it('does nothing where the edges do not open the bars', () => {
++    vi.stubGlobal('__READEST_NO_EDGE_BARS', true);
++    tap();
++    expect(setHoveredBookKey).not.toHaveBeenCalled();
++  });
++});
++
+ describe('SectionInfo notch mask', () => {
+   it('spans the grid cell and clips to the top inset so its texture aligns with the viewer (#4486)', () => {
+     // The scrolled-mode notch mask hides content scrolling under the status bar,
+diff --git a/apps/readest-app/src/__tests__/app/reader/components/sidebar/BooknoteItem.test.tsx b/apps/readest-app/src/__tests__/app/reader/components/sidebar/BooknoteItem.test.tsx
+index df9f860..6db62be 100644
+--- a/apps/readest-app/src/__tests__/app/reader/components/sidebar/BooknoteItem.test.tsx
++++ b/apps/readest-app/src/__tests__/app/reader/components/sidebar/BooknoteItem.test.tsx
+@@ -52,14 +52,15 @@ vi.mock('@/store/settingsStore', () => ({
+   }),
+ }));
+ 
+-vi.mock('@/store/readerStore', () => ({
+-  useReaderStore: () => ({
++vi.mock('@/store/readerStore', () => {
++  const state = {
+     getProgress: () => undefined,
+     getView: () => null,
+     getViewsById: () => [{ addAnnotation: mocks.addAnnotation }],
+     getViewSettings: () => undefined,
+-  }),
+-}));
++  };
++  return { useReaderStore: (select?: (s: typeof state) => unknown) => select?.(state) ?? state };
++});
+ 
+ vi.mock('@/store/bookDataStore', () => ({
+   ...bookDataStoreHooks(() => ({
+diff --git a/apps/readest-app/src/__tests__/app/reader/hooks/usePageBesideSidebar.test.tsx b/apps/readest-app/src/__tests__/app/reader/hooks/usePageBesideSidebar.test.tsx
+new file mode 100644
+index 0000000..1a4198b
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/app/reader/hooks/usePageBesideSidebar.test.tsx
+@@ -0,0 +1,78 @@
++import { act, cleanup, renderHook } from '@testing-library/react';
++import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
++
++const h = vi.hoisted(() => ({ isEink: true, columnCount: 2, hasPage: true }));
++
++vi.mock('@/store/readerStore', () => ({
++  useReaderStore: (select: (s: unknown) => unknown) =>
++    select({
++      viewStates: { 'book-1': { viewSettings: { isEink: h.isEink } } },
++      getView: () => ({ renderer: { columnCount: h.columnCount } }),
++    }),
++}));
++vi.mock('@/store/readerProgressStore', () => ({
++  useReaderProgressStore: (select: (s: unknown) => unknown) =>
++    select({ progresses: h.hasPage ? { 'book-1': {} } : {} }),
++}));
++
++import { usePageBesideSidebar } from '@/app/reader/hooks/usePageBesideSidebar';
++import { useSidebarStore } from '@/store/sidebarStore';
++
++const show = (isSideBarVisible: boolean, isSideBarPinned = true) =>
++  act(() => useSidebarStore.setState({ isSideBarVisible, isSideBarPinned }));
++const drawn = () => act(() => vi.advanceTimersByTime(200));
++
++describe('usePageBesideSidebar', () => {
++  const grid = { offsetWidth: 810 } as HTMLDivElement;
++  const hook = (books = ['book-1']) =>
++    renderHook(() => usePageBesideSidebar({ current: grid }, books)).result;
++
++  beforeEach(() => {
++    vi.useFakeTimers();
++    Object.assign(h, { isEink: true, columnCount: 2, hasPage: true });
++    Object.defineProperty(window, 'innerWidth', { value: 810, configurable: true });
++    useSidebarStore.setState({ isSideBarVisible: false, isSideBarPinned: true });
++  });
++  afterEach(() => {
++    cleanup();
++    vi.useRealTimers();
++  });
++
++  test('keeps the width of the page until it is on the screen beside the sidebar', () => {
++    const moved = hook();
++    expect(moved.current).toBeNull();
++    show(true);
++    // 570 px beside a sidebar of 240: one of the two columns fits.
++    expect(moved.current).toEqual({ width: 810, shown: 405 });
++    drawn();
++    expect(moved.current).toBeNull();
++  });
++
++  test('shows the whole page when the sidebar goes', () => {
++    useSidebarStore.setState({ isSideBarVisible: true });
++    const moved = hook();
++    show(false);
++    expect(moved.current).toEqual({ width: 810, shown: 810 });
++    drawn();
++    expect(moved.current).toBeNull();
++  });
++
++  test('has nothing to lay out when the sidebar goes again at once', () => {
++    const moved = hook();
++    show(true);
++    show(false);
++    expect(moved.current).toBeNull();
++  });
++
++  test.each([
++    ['a sidebar that is not pinned', {}, ['book-1'], false],
++    ['a book that is still opening', { hasPage: false }, ['book-1'], true],
++    ['a screen that is not e-ink', { isEink: false }, ['book-1'], true],
++    ['two books side by side', {}, ['book-1', 'book-2'], true],
++  ])('leaves the page alone for %s', (_, state, books, isPinned) => {
++    Object.assign(h, state);
++    const moved = hook(books);
++    show(true, isPinned);
++    expect(moved.current).toBeNull();
++  });
++});
+diff --git a/apps/readest-app/src/__tests__/app/reader/hooks/usePagination-mediaTap.test.ts b/apps/readest-app/src/__tests__/app/reader/hooks/usePagination-mediaTap.test.ts
+index 763b110..8bdf9aa 100644
+--- a/apps/readest-app/src/__tests__/app/reader/hooks/usePagination-mediaTap.test.ts
++++ b/apps/readest-app/src/__tests__/app/reader/hooks/usePagination-mediaTap.test.ts
+@@ -124,6 +124,16 @@ describe('usePagination tap on a page-filling image (#6424)', () => {
+     expect(view.next).not.toHaveBeenCalled();
+   });
+ 
++  // Nothing else on such a page would open the toolbar there.
++  test('a tap in the center zone toggles the toolbar where the edges do not open it', async () => {
++    vi.stubGlobal('__READEST_NO_EDGE_BARS', true);
++    const { tap } = setup();
++    await tap(500);
++    vi.unstubAllGlobals();
++    expect(h.setHoveredBookKey).toHaveBeenCalledWith(BOOK_KEY);
++    expect(postSpy).not.toHaveBeenCalled();
++  });
++
+   test('media attached by a message from another window is not opened', async () => {
+     const { tap } = setup();
+     const frame = document.createElement('iframe');
+diff --git a/apps/readest-app/src/__tests__/app/reader/hooks/usePagination-zoomedSwipe.test.ts b/apps/readest-app/src/__tests__/app/reader/hooks/usePagination-zoomedSwipe.test.ts
+index 72a6948..b3274f4 100644
+--- a/apps/readest-app/src/__tests__/app/reader/hooks/usePagination-zoomedSwipe.test.ts
++++ b/apps/readest-app/src/__tests__/app/reader/hooks/usePagination-zoomedSwipe.test.ts
+@@ -111,6 +111,7 @@ beforeEach(() => {
+ 
+ afterEach(() => {
+   cleanup();
++  delete window.__READEST_PEN;
+ });
+ 
+ describe('swipe on a zoomed fixed-layout page', () => {
+@@ -134,6 +135,15 @@ describe('swipe on a zoomed fixed-layout page', () => {
+     expect(view.prev).toHaveBeenCalledTimes(1);
+   });
+ 
++  test('a pen whose strokes only select turns no page', () => {
++    window.__READEST_PEN = true;
++    const { view, swipe } = setup(null);
++    swipe(-200);
++    swipe(200);
++    expect(view.next).not.toHaveBeenCalled();
++    expect(view.prev).not.toHaveBeenCalled();
++  });
++
+   test('the page turned to opens at 100% zoom', () => {
+     const { view, swipe } = setup(1);
+     swipe(-200);
 diff --git a/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts b/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts
 index 6fec1ef..a6ea4a3 100644
 --- a/apps/readest-app/src/__tests__/app/reader/utils/annotatorUtil.test.ts
@@ -86,6 +299,111 @@ index 6fec1ef..a6ea4a3 100644
 +    expect(getDrawnHighlightHex(settings, rm, false)).toBeUndefined();
 +  });
 +});
+diff --git a/apps/readest-app/src/__tests__/components/BooknoteView.test.tsx b/apps/readest-app/src/__tests__/components/BooknoteView.test.tsx
+index 3cd81ba..7fc73d7 100644
+--- a/apps/readest-app/src/__tests__/components/BooknoteView.test.tsx
++++ b/apps/readest-app/src/__tests__/components/BooknoteView.test.tsx
+@@ -53,15 +53,21 @@ vi.mock('@/store/bookDataStore', () => {
+ 
+ vi.mock('@/store/readerProgressStore', () => ({
+   useBookProgress: () => mockProgress,
++  useReaderProgressStore: <R,>(selector: (s: object) => R) =>
++    selector({ progresses: { book1: mockProgress } }),
+ }));
+ 
+ vi.mock('@/store/sidebarStore', () => ({
+-  useSidebarStore: () => ({
+-    setActiveBooknoteType: vi.fn(),
+-    setBooknoteResults: vi.fn(),
+-    isSearchBarVisible: false,
+-    setSearchBarVisible: vi.fn(),
+-  }),
++  useSidebarStore: <R,>(selector?: (s: object) => R) => {
++    const state = {
++      setActiveBooknoteType: vi.fn(),
++      setBooknoteResults: vi.fn(),
++      isSearchBarVisible: false,
++      setSearchBarVisible: vi.fn(),
++      isSideBarVisible: true,
++    };
++    return selector ? selector(state) : state;
++  },
+ }));
+ 
+ // Derive a per-chapter TOC group from the spine step of each note's CFI so the
+diff --git a/apps/readest-app/src/__tests__/components/SidebarContent.test.tsx b/apps/readest-app/src/__tests__/components/SidebarContent.test.tsx
+index 955a94f..1c00f0d 100644
+--- a/apps/readest-app/src/__tests__/components/SidebarContent.test.tsx
++++ b/apps/readest-app/src/__tests__/components/SidebarContent.test.tsx
+@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+ 
+ const h = vi.hoisted(() => ({
++  isEink: false,
+   config: { viewSettings: { sideBarTab: 'toc' } },
+   setConfig: vi.fn(),
+   setHoveredBookKey: vi.fn(),
+@@ -15,14 +16,20 @@ const h = vi.hoisted(() => ({
+ }));
+ 
+ vi.mock('@/store/readerStore', () => ({
+-  useReaderStore: () => ({ setHoveredBookKey: h.setHoveredBookKey }),
++  useReaderStore: <R,>(selector: (s: object) => R) =>
++    selector({
++      setHoveredBookKey: h.setHoveredBookKey,
++      getViewSettings: () => ({ isEink: h.isEink }),
++    }),
+ }));
+ 
+ vi.mock('@/store/sidebarStore', () => ({
+-  useSidebarStore: () => ({
+-    setSearchBarVisible: h.setSearchBarVisible,
+-    setSideBarVisible: h.setSideBarVisible,
+-  }),
++  useSidebarStore: <R,>(selector: (s: object) => R) =>
++    selector({
++      isSideBarVisible: true,
++      setSearchBarVisible: h.setSearchBarVisible,
++      setSideBarVisible: h.setSideBarVisible,
++    }),
+ }));
+ 
+ vi.mock('@/store/bookDataStore', () => ({
+@@ -75,6 +82,7 @@ vi.mock('@/app/reader/components/sidebar/TabNavigation', () => ({
+ }));
+ 
+ import SidebarContent from '@/app/reader/components/sidebar/Content';
++import { useReaderProgressStore } from '@/store/readerProgressStore';
+ 
+ describe('SidebarContent tab transitions', () => {
+   beforeEach(() => {
+@@ -104,6 +112,26 @@ describe('SidebarContent tab transitions', () => {
+     expect(screen.getByText('annotation content')).toBeTruthy();
+   });
+ 
++  test('on e-ink, the notes wait for the book and its page', async () => {
++    h.isEink = true;
++    h.config.viewSettings.sideBarTab = 'annotations';
++    render(<SidebarContent bookDoc={{ toc: [] } as never} sideBarBookKey='book-1' />);
++    await act(async () => {
++      vi.advanceTimersByTime(5000);
++      await vi.dynamicImportSettled();
++    });
++    expect(screen.queryByText('annotation content')).toBeNull();
++    act(() => useReaderProgressStore.setState({ progresses: { 'book-1': {} as never } }));
++    expect(screen.queryByText('annotation content')).toBeNull();
++    await act(async () => {
++      vi.advanceTimersByTime(100);
++      await vi.dynamicImportSettled();
++    });
++    expect(screen.getByText('annotation content')).toBeTruthy();
++    useReaderProgressStore.setState({ progresses: {} });
++    h.isEink = false;
++  });
++
+   test('keeps the old tab faded until the delayed swap is persisted', async () => {
+     const { container } = render(
+       <SidebarContent bookDoc={{ toc: [] } as never} sideBarBookKey='book-1' />,
 diff --git a/apps/readest-app/src/__tests__/components/StickyProgressBar.test.tsx b/apps/readest-app/src/__tests__/components/StickyProgressBar.test.tsx
 index 1a800a0..d332284 100644
 --- a/apps/readest-app/src/__tests__/components/StickyProgressBar.test.tsx
@@ -107,6 +425,24 @@ index 1a800a0..d332284 100644
 +    expect(classes('fill') + classes('track') + classes('tick')).not.toContain('current');
 +  });
  });
+diff --git a/apps/readest-app/src/__tests__/components/TOCView.test.tsx b/apps/readest-app/src/__tests__/components/TOCView.test.tsx
+index dd00913..18fc292 100644
+--- a/apps/readest-app/src/__tests__/components/TOCView.test.tsx
++++ b/apps/readest-app/src/__tests__/components/TOCView.test.tsx
+@@ -30,9 +30,10 @@ vi.mock('@/store/readerStore', async () => {
+   };
+ });
+ 
+-vi.mock('@/store/sidebarStore', () => ({
+-  useSidebarStore: () => ({ sideBarBookKey: 'book1', isSideBarVisible: true }),
+-}));
++vi.mock('@/store/sidebarStore', () => {
++  const state = { sideBarBookKey: 'book1', isSideBarVisible: true };
++  return { useSidebarStore: <R,>(selector: (s: typeof state) => R) => selector(state) };
++});
+ 
+ vi.mock('@/services/nav', () => ({ findParentPath: () => [] }));
+ 
 diff --git a/apps/readest-app/src/__tests__/components/annotator/AnnotateNoteEditorFlow.test.tsx b/apps/readest-app/src/__tests__/components/annotator/AnnotateNoteEditorFlow.test.tsx
 index 242a478..e501875 100644
 --- a/apps/readest-app/src/__tests__/components/annotator/AnnotateNoteEditorFlow.test.tsx
@@ -284,6 +620,21 @@ index 0000000..9dd60b2
 +    expect(document.activeElement).toBe(button);
 +  });
 +});
+diff --git a/apps/readest-app/src/__tests__/components/footer-bar-hover-strip.test.tsx b/apps/readest-app/src/__tests__/components/footer-bar-hover-strip.test.tsx
+index 51dcae7..04f646d 100644
+--- a/apps/readest-app/src/__tests__/components/footer-bar-hover-strip.test.tsx
++++ b/apps/readest-app/src/__tests__/components/footer-bar-hover-strip.test.tsx
+@@ -120,4 +120,10 @@ describe('FooterBar hover strip (#6999)', () => {
+     act(() => view!.hover(true));
+     expect(strip.className).toContain('pointer-events-none');
+   });
++
++  it('lets every pointer through where the edges do not open the bars', () => {
++    vi.stubGlobal('__READEST_NO_EDGE_BARS', true);
++    expect(renderWithFooterAt().className).toContain('pointer-events-none');
++    vi.unstubAllGlobals();
++  });
+ });
 diff --git a/apps/readest-app/src/__tests__/components/settings/ColorInputToggle.test.tsx b/apps/readest-app/src/__tests__/components/settings/ColorInputToggle.test.tsx
 new file mode 100644
 index 0000000..8862312
@@ -316,6 +667,200 @@ index 0000000..8862312
 +  expect(container.querySelector('.react-colorful')).toBeNull();
 +  expect(onCommit).toHaveBeenCalledTimes(2);
 +});
+diff --git a/apps/readest-app/src/__tests__/components/toc-screen-pages.test.tsx b/apps/readest-app/src/__tests__/components/toc-screen-pages.test.tsx
+index b5358cd..1117250 100644
+--- a/apps/readest-app/src/__tests__/components/toc-screen-pages.test.tsx
++++ b/apps/readest-app/src/__tests__/components/toc-screen-pages.test.tsx
+@@ -145,6 +145,27 @@ describe('TOC page numbers with Stable Page Numbers off', () => {
+     ]);
+   });
+ 
++  it('numbers an anchor in a file that is shorter than a location', () => {
++    // A part's title page, linked by its heading, between chapters 2 and 3.
++    const heading = { location: loc(4, 4) };
++    const part = { size: 300, location: loc(4, 4), fragments: [heading] };
++    const doc = { sections: [...sections.slice(0, 2), part, sections[2]], rendition: {} };
++    clearChapterScreens('book1');
++    [3, 2, 1, 3].forEach((screens, i) => recordChapterScreens('book1', i, screens));
++    const { container } = render(
++      <TOCView
++        bookKey='book1'
++        bookDoc={doc as unknown as BookDoc}
++        toc={
++          [
++            { id: 5, label: 'Part 2', href: 'part2.html#p', location: heading.location },
++          ] as TOCItem[]
++        }
++      />,
++    );
++    expect(numbers(container)).toEqual(['Part 2, 6']);
++  });
++
+   it('keeps byte-grid numbers with Stable Page Numbers on', () => {
+     viewSettings.stablePageNumbers = true;
+     const { container } = render(<TOCView bookKey='book1' bookDoc={bookDoc} toc={toc} />);
+diff --git a/apps/readest-app/src/__tests__/document/overlayer-batched.test.ts b/apps/readest-app/src/__tests__/document/overlayer-batched.test.ts
+new file mode 100644
+index 0000000..bb55bab
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/document/overlayer-batched.test.ts
+@@ -0,0 +1,84 @@
++import { afterEach, beforeEach, describe, expect, it } from 'vitest';
++import { Overlayer } from 'foliate-js/overlayer.js';
++
++// Reading where a mark's text is lays the page out if anything in it changed since. With each mark
++// put in the page before the next one was read, a book with a few hundred highlights laid the page
++// out once per highlight, each time the reader's width changed (a sidebar opening).
++describe('Overlayer reads all marks before it draws the first', () => {
++  const real = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
++  let steps: string[] = [];
++
++  beforeEach(() => {
++    steps = [];
++    document.body.innerHTML = '<p id="a">One</p><p id="b">Two</p><p id="c">Three</p>';
++    Object.defineProperty(Range.prototype, 'getClientRects', {
++      value(this: Range) {
++        steps.push(`read ${this.startContainer.parentElement?.id}`);
++        return [new DOMRect(0, 0, 10, 10)];
++      },
++      configurable: true,
++      writable: true,
++    });
++  });
++
++  afterEach(() => {
++    document.body.innerHTML = '';
++    if (real) Object.defineProperty(Range.prototype, 'getClientRects', real);
++    else delete (Range.prototype as { getClientRects?: unknown }).getClientRects;
++  });
++
++  const add = (overlayer: Overlayer, id: string) => {
++    const range = document.createRange();
++    range.selectNodeContents(document.getElementById(id)!.firstChild!);
++    overlayer.add(id, range, () => {
++      steps.push(`draw ${id}`);
++      const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
++      g.id = `mark-${id}`;
++      return g;
++    });
++  };
++  const marks = (svg: Element) =>
++    Array.from(svg.querySelectorAll('g'), (g) => g.id.replace('mark-', '')).join('');
++
++  it('when they are added and when they are drawn again', async () => {
++    const overlayer = new Overlayer(document);
++    const svg = overlayer.element;
++    for (const id of ['a', 'b', 'c']) add(overlayer, id);
++    await Promise.resolve();
++    const once = ['read a', 'read b', 'read c', 'draw a', 'draw b', 'draw c'];
++    expect(steps).toEqual(once);
++    expect(marks(svg)).toBe('abc');
++
++    steps = [];
++    overlayer.redraw();
++    expect(steps).toEqual(once);
++    expect(marks(svg)).toBe('abc');
++  });
++
++  it('when a page turn adds the marks of its page again', async () => {
++    const overlayer = new Overlayer(document);
++    const svg = overlayer.element;
++    for (const id of ['a', 'b', 'c']) add(overlayer, id);
++    await Promise.resolve();
++    steps = [];
++    add(overlayer, 'a');
++    add(overlayer, 'b');
++    expect(marks(svg)).toBe('abc');
++    await Promise.resolve();
++    expect(steps).toEqual(['read a', 'read b', 'draw a', 'draw b']);
++    expect(marks(svg)).toBe('cab');
++  });
++
++  it('keeps a mark that is removed or replaced before it is drawn right', async () => {
++    const overlayer = new Overlayer(document);
++    const svg = overlayer.element;
++    add(overlayer, 'a');
++    add(overlayer, 'b');
++    overlayer.remove('a');
++    add(overlayer, 'b');
++    add(overlayer, 'c');
++    await Promise.resolve();
++    expect(marks(svg)).toBe('bc');
++    expect(marks(overlayer.element)).toBe('bc');
++  });
++});
+diff --git a/apps/readest-app/src/__tests__/document/overlayer-highlight-blocks.test.ts b/apps/readest-app/src/__tests__/document/overlayer-highlight-blocks.test.ts
+index d9a135b..a5a8b79 100644
+--- a/apps/readest-app/src/__tests__/document/overlayer-highlight-blocks.test.ts
++++ b/apps/readest-app/src/__tests__/document/overlayer-highlight-blocks.test.ts
+@@ -92,7 +92,7 @@ describe('Overlayer rect splitting across block types', () => {
+     }
+   });
+ 
+-  it('draws rects for list items when a highlight spans paragraphs and a bullet list', () => {
++  it('draws rects for list items when a highlight spans paragraphs and a bullet list', async () => {
+     document.body.innerHTML = `
+       <section>
+         <p id="p1">The final role of taxes is to encourage certain behaviors.</p>
+@@ -118,6 +118,7 @@ describe('Overlayer rect splitting across block types', () => {
+     expect(text).toContain('Redistribute income.');
+     expect(text).toContain('Reduce consumption to fight inflation.');
+     expect(text).toContain('Deter undesirable behaviors.');
++    await Promise.resolve(); // marks are drawn together, after the task that adds them
+     expect(drawn.length).toBeGreaterThan(0);
+ 
+     // The range must stay split per block: a single getClientRects call over
+diff --git a/apps/readest-app/src/__tests__/helpers/book-data-store-mock.ts b/apps/readest-app/src/__tests__/helpers/book-data-store-mock.ts
+index 44ef47d..62ab4d3 100644
+--- a/apps/readest-app/src/__tests__/helpers/book-data-store-mock.ts
++++ b/apps/readest-app/src/__tests__/helpers/book-data-store-mock.ts
+@@ -13,20 +13,26 @@ export const bookDataStoreHooks = <H extends Hook>(hook: H) => {
+     (selector?: (s: Stubs) => unknown) => (selector ? selector(stubs()) : stubs()),
+     hook,
+   );
++  // Like the real one: the config without progress and location.
++  const steadyBookConfig = (config: unknown) => {
++    if (!config) return null;
++    const {
++      progress: _progress,
++      location: _location,
++      updatedAt: _updatedAt,
++      ...rest
++    } = config as Record<string, unknown>;
++    return rest;
++  };
+   return {
+     useBookDataStore,
++    steadyBookConfig,
+     useBookData: (key: string | null) => {
+       const data = key ? stubs().getBookData?.(key) : null;
+       if (!data) return null;
+       const { config: _config, ...rest } = data;
+       return rest;
+     },
+-    // Like the real hook: the config without progress and location.
+-    useBookConfig: (key: string | null) => {
+-      const config = stubs().getConfig?.(key) as Record<string, unknown> | null | undefined;
+-      if (!config) return null;
+-      const { progress: _progress, location: _location, updatedAt: _updatedAt, ...rest } = config;
+-      return rest;
+-    },
++    useBookConfig: (key: string | null) => steadyBookConfig(stubs().getConfig?.(key)),
+   };
+ };
+diff --git a/apps/readest-app/src/__tests__/hooks/useProgressSync.test.tsx b/apps/readest-app/src/__tests__/hooks/useProgressSync.test.tsx
+index 23e7263..7ebe8c5 100644
+--- a/apps/readest-app/src/__tests__/hooks/useProgressSync.test.tsx
++++ b/apps/readest-app/src/__tests__/hooks/useProgressSync.test.tsx
+@@ -146,6 +146,8 @@ vi.mock('@/utils/style', () => ({
+   getStyles: (viewSettings: { userStylesheet?: string }) => `styles:${viewSettings.userStylesheet}`,
+ }));
+ 
++vi.mock('@/components/Toast', () => ({ showToastAfterNavigation: vi.fn() }));
++
+ vi.mock('@/utils/xcfi', () => ({
+   getCFIFromXPointer: (...args: unknown[]) => h.getCFIFromXPointerMock(...args),
+   getXPointerFromCFI: vi.fn(async () => ({ xpointer: '' })),
 diff --git a/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts b/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts
 index fd4feae..e09c848 100644
 --- a/apps/readest-app/src/__tests__/utils/overlayer-blend-mode.test.ts
@@ -399,6 +944,26 @@ index 14b1972..8f1b914 100644
    it('does not add !important to layout properties when overrideLayout is false', () => {
      const vs = makeViewSettings({ overrideLayout: false, lineHeight: 1.6 });
      const css = getStyles(vs, theme);
+diff --git a/apps/readest-app/src/__tests__/utils/style.test.ts b/apps/readest-app/src/__tests__/utils/style.test.ts
+index 782e890..0e24a8a 100644
+--- a/apps/readest-app/src/__tests__/utils/style.test.ts
++++ b/apps/readest-app/src/__tests__/utils/style.test.ts
+@@ -889,6 +889,15 @@ describe('transformStylesheet', () => {
+       expect(result.startsWith('@media screen and ')).toBe(true);
+     });
+ 
++    it('resolves it against the reader where parsed rules are out of reach', () => {
++      vi.stubGlobal('CSSMediaRule', undefined);
++      const wide = transformStylesheet(LANDSCAPE_CSS, 1000, 800, VERTICAL);
++      const tall = transformStylesheet(LANDSCAPE_CSS, 800, 1000, VERTICAL);
++      vi.unstubAllGlobals();
++      expect(wide).toContain('@media screen and (min-width: 0px)');
++      expect(tall).toContain('@media screen and (min-width: 999999px)');
++    });
++
+     it('leaves a media query with no viewport feature alone', () => {
+       const css = '@media print { div { padding: 1em; } }';
+       expect(transformStylesheet(css, VW, VH, VERTICAL)).toContain('@media print {');
 diff --git a/apps/readest-app/src/app/error.tsx b/apps/readest-app/src/app/error.tsx
 index b7d8431..41c0368 100644
 --- a/apps/readest-app/src/app/error.tsx
@@ -435,6 +1000,26 @@ index b7d8431..41c0368 100644
                <svg className='mr-2 h-5 w-5' fill='none' stroke='currentColor' viewBox='0 0 24 24'>
                  <path
                    strokeLinecap='round'
+diff --git a/apps/readest-app/src/app/reader/components/BookmarkPullDown.tsx b/apps/readest-app/src/app/reader/components/BookmarkPullDown.tsx
+index 75fa455..e0eb751 100644
+--- a/apps/readest-app/src/app/reader/components/BookmarkPullDown.tsx
++++ b/apps/readest-app/src/app/reader/components/BookmarkPullDown.tsx
+@@ -9,6 +9,7 @@ import { useThemeStore } from '@/store/themeStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { eventDispatcher } from '@/utils/event';
+ import { isLocationBookmarked } from '@/utils/cfi';
++import { isSelectingPen } from '@/utils/devicePen';
+ import { setLayeredTurnTouchClaimed } from '@/app/reader/utils/iframeEventHandlers';
+ import { hasVerticalPanning } from '@/app/reader/hooks/usePagination';
+ import {
+@@ -248,6 +249,7 @@ const BookmarkPullDown: React.FC<BookmarkPullDownProps> = ({ bookKey, ribbonHidd
+         resetGesture();
+         const selection = doc.getSelection?.();
+         if (selection && !selection.isCollapsed) return; // don't hijack selection
++        if (isSelectingPen()) return;
+         const store = useReaderStore.getState();
+         const viewSettings = store.getViewSettings(bookKey);
+         if (!viewSettings || viewSettings.disablePullDownToBookmark) return;
 diff --git a/apps/readest-app/src/app/reader/components/FoliateViewer.tsx b/apps/readest-app/src/app/reader/components/FoliateViewer.tsx
 index e2d250f..e0ce5c8 100644
 --- a/apps/readest-app/src/app/reader/components/FoliateViewer.tsx
@@ -470,6 +1055,26 @@ index e2d250f..e0ce5c8 100644
      );
      containerRef.current.style.setProperty(
        '--overlayer-highlight-blend-mode',
+diff --git a/apps/readest-app/src/app/reader/components/SectionInfo.tsx b/apps/readest-app/src/app/reader/components/SectionInfo.tsx
+index 0e3f8e9..d07fdf2 100644
+--- a/apps/readest-app/src/app/reader/components/SectionInfo.tsx
++++ b/apps/readest-app/src/app/reader/components/SectionInfo.tsx
+@@ -6,6 +6,7 @@ import { useThemeStore } from '@/store/themeStore';
+ import { useReaderStore } from '@/store/readerStore';
+ import { useBookProgressValue, usePagePreview } from '@/store/readerProgressStore';
+ import { useTranslation } from '@/hooks/useTranslation';
++import { edgesOpenBars } from '@/utils/deviceEdges';
+ import { eventDispatcher } from '@/utils/event';
+ import {
+   getHeaderBandGeometry,
+@@ -96,6 +97,7 @@ const SectionInfo: React.FC<SectionInfoProps> = ({
+ 
+   const handleSectionClick = () => {
+     if (eventDispatcher.dispatchSync('iframe-single-click')) return;
++    if (!edgesOpenBars()) return;
+     setHoveredBookKey(bookKey);
+   };
+ 
 diff --git a/apps/readest-app/src/app/reader/components/StickyProgressBar.tsx b/apps/readest-app/src/app/reader/components/StickyProgressBar.tsx
 index 6b57c26..4a93295 100644
 --- a/apps/readest-app/src/app/reader/components/StickyProgressBar.tsx
@@ -574,7 +1179,7 @@ index 84d325d..0c224e3 100644
        const yBias = isVertical ? 0 : draggingRef.current === 'start' ? 2 : -2;
        const built = rangeFromAnchorToPoint(
 diff --git a/apps/readest-app/src/app/reader/components/annotator/Annotator.tsx b/apps/readest-app/src/app/reader/components/annotator/Annotator.tsx
-index 2210260..395b4b4 100644
+index 2210260..11e1cb8 100644
 --- a/apps/readest-app/src/app/reader/components/annotator/Annotator.tsx
 +++ b/apps/readest-app/src/app/reader/components/annotator/Annotator.tsx
 @@ -158,6 +158,7 @@ import {
@@ -585,7 +1190,36 @@ index 2210260..395b4b4 100644
  
  // Loaded when it opens: it brings the export templates (nunjucks) and the Notion client with it.
  const ExportMarkdownDialog = dynamic(() => import('./ExportMarkdownDialog'), { ssr: false });
-@@ -1132,6 +1133,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+@@ -949,10 +950,12 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+     const detail = (event as CustomEvent).detail;
+     const { doc, index } = detail;
+ 
++    let putAway = false;
+     const handleTouchmove = (ev: TouchEvent) => {
+       // Available on iOS, on Android not fired
+       // To make the popup not follow the selection while dragging
+       setShowAnnotPopup(false);
++      putAway = isTextSelected.current;
+       if (!isInstantAnnotating.current) {
+         setEditingAnnotation(null);
+       }
+@@ -980,7 +983,14 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+     detail.doc?.addEventListener('touchmove', handleTouchmove, opts);
+     // A selectionchange deferred during the drag is processed (and the popup
+     // shown once) when the gesture ends.
+-    detail.doc?.addEventListener('touchend', () => handleTouchEnd());
++    detail.doc?.addEventListener('touchend', () => {
++      const published = handleTouchEnd();
++      // A touch that moved, but not the selection (a hand laid on the page): bring its toolbar back.
++      const back = putAway && !published && isTextSelected.current;
++      putAway = false;
++      const sel = back ? (doc as Document).getSelection() : null;
++      if (sel?.rangeCount && restoreSelectionRange(sel.getRangeAt(0))) setShowAnnotPopup(true);
++    });
+     if (!appService?.isIOSApp && !appService?.isAndroidApp) {
+       detail.doc?.addEventListener('touchcancel', () => handleTouchCancel());
+     }
+@@ -1132,6 +1142,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
    }, [isSideBarVisible, handleDismissPopup]);
  
    const lastRelocateStartRef = useRef<string | null>(null);
@@ -594,7 +1228,7 @@ index 2210260..395b4b4 100644
    const onRelocate = (event: Event) => {
      // A page turn or scroll moves the anchor out from under any open popup
      // (including the note popup), so dismiss instead of leaving it floating
-@@ -1149,6 +1152,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+@@ -1149,6 +1161,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
      lastRelocateStartRef.current = start;
      if (!moved) return;
      if (isTextSelected.current || isInstantAnnotating.current) return;
@@ -604,15 +1238,56 @@ index 2210260..395b4b4 100644
      handleDismissPopup();
    };
  
-@@ -1592,6 +1598,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+@@ -1400,9 +1415,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+     //    of back-to-back idle callbacks.
+     //  - Batch the saveConfig write at the end (one IPC instead of N).
+     //  - Skip entirely if there are no annotations missing a page.
+-    const config = getConfig(bookKey);
+-    const allAnnotations = config?.booknotes ?? [];
+-    const pending = allAnnotations.filter((a) => !a.deletedAt && a.cfi && !a.page);
++    const pending = (getConfig(bookKey)?.booknotes ?? []).filter(
++      (a) => !a.deletedAt && a.cfi && !a.page,
++    );
+     if (pending.length === 0) return;
+     pending.sort((a, b) => CFI.compare(a.cfi, b.cfi));
+ 
+@@ -1444,8 +1459,13 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+       if (annotation && !annotation.page) {
+         try {
+           const progress = await view.getCFIProgress(annotation.cfi);
+-          if (!cancelled && progress) {
+-            annotation.page = progress.location.current + 1;
++          // The list may have been replaced since the search began: a new highlight, a changed one,
++          // a sync. The page goes on the note as it is now, if it is still at that place.
++          const note = getConfig(bookKey)?.booknotes?.find(
++            (n) => n.id === annotation.id && n.type === annotation.type && n.cfi === annotation.cfi,
++          );
++          if (!cancelled && progress && note) {
++            note.page = progress.location.current + 1;
+             touched = true;
+           }
+         } catch (err) {
+@@ -1456,7 +1476,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+       if (i < pending.length) {
+         scheduledHandle = setTimeout(tick, TICK_GAP_MS);
+       } else if (touched) {
+-        const updatedConfig = updateBooknotes(bookKey, allAnnotations);
++        const updatedConfig = updateBooknotes(bookKey, getConfig(bookKey)?.booknotes ?? []);
+         if (updatedConfig) {
+           saveConfig(envConfig, bookKey, updatedConfig, settings);
+         }
+@@ -1592,6 +1612,10 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
            handleTranslation();
            break;
          case 'tts':
-+          if (!hasAudio()) { handleShowAnnotPopup(); break; } // set on another device
++          if (!hasAudio()) {
++            handleShowAnnotPopup();
++            break;
++          } // set on another device
            handleSpeakText(true);
            break;
          case 'share':
-@@ -2462,6 +2469,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+@@ -2462,6 +2486,9 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
    const handleStartEditAnnotation = useCallback(() => {
      setShowAnnotPopup(false);
    }, []);
@@ -622,7 +1297,7 @@ index 2210260..395b4b4 100644
  
    // Keyboard shortcuts: trigger actions only if there's an active selection and popup hidden
    useShortcuts(
-@@ -3358,6 +3368,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
+@@ -3358,6 +3385,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
            getAnnotationText={getAnnotationText}
            setSelection={setSelection}
            onStartEdit={handleStartEditAnnotation}
@@ -709,7 +1384,7 @@ index b09ff58..a8bc99f 100644
                return (
                  <button
 diff --git a/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx b/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx
-index 9b8c65f..153576a 100644
+index 9b8c65f..426debd 100644
 --- a/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx
 +++ b/apps/readest-app/src/app/reader/components/sidebar/BooknoteItem.tsx
 @@ -5,11 +5,12 @@ import { PiBookmarkSimple, PiHighlighter, PiNotePencil, PiScribbleLoop } from 'r
@@ -719,7 +1394,8 @@ index 9b8c65f..153576a 100644
 -import { BookNote, HighlightColor } from '@/types/book';
 +import { BookNote } from '@/types/book';
  import { useSettingsStore } from '@/store/settingsStore';
- import { useBookProgress } from '@/store/readerProgressStore';
+-import { useBookProgress } from '@/store/readerProgressStore';
++import { useShownProgress } from '../../hooks/useShownProgress';
  import { useReaderStore } from '@/store/readerStore';
  import { useNotebookStore } from '@/store/notebookStore';
 +import { useThemeStore } from '@/store/themeStore';
@@ -735,8 +1411,13 @@ index 9b8c65f..153576a 100644
  import { parseNoteMarkdown } from '../../utils/noteMarkdown';
  import { useSaveBooknoteNoteText } from '../../hooks/useSaveBooknoteNoteText';
  import { useInlineTextEditor } from '../../hooks/useInlineTextEditor';
-@@ -65,12 +66,22 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
-   const { getView, getViewsById, getViewSettings } = useReaderStore();
+@@ -62,15 +63,26 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+   const getConfig = useBookDataStore((s) => s.getConfig);
+   const saveConfig = useBookDataStore((s) => s.saveConfig);
+   const updateBooknotes = useBookDataStore((s) => s.updateBooknotes);
+-  const { getView, getViewsById, getViewSettings } = useReaderStore();
++  const getView = useReaderStore((s) => s.getView);
++  const getViewsById = useReaderStore((s) => s.getViewsById);
    const { setNotebookEditAnnotation, setNotebookVisible } = useNotebookStore();
  
 -  const globalReadSettings = settings.globalReadSettings;
@@ -746,7 +1427,7 @@ index 9b8c65f..153576a 100644
    const kind = kindOf(item);
    const kindIconSize = useResponsiveSize(12);
 +  const isDarkMode = useThemeStore((s) => s.isDarkMode);
-+  const viewSettings = getViewSettings(bookKey);
++  const viewSettings = useReaderStore((s) => s.getViewSettings(bookKey));
 +  const isEink = !!viewSettings?.isEink;
 +  // The badge's faint gray is solid black on e-ink, icon and all. What has a color shows that there.
 +  const drawnColor = getDrawnHighlightHex(
@@ -761,7 +1442,25 @@ index 9b8c65f..153576a 100644
    const isBookmark = item.type === 'bookmark';
    const saveBooknoteNoteText = useSaveBooknoteNoteText(bookKey);
    const saveBookmarkText = (draftText: string) => {
-@@ -296,17 +307,31 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+@@ -94,7 +106,7 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+   const separatorWidth = useResponsiveSize(3);
+   const size18 = useResponsiveSize(18);
+ 
+-  const progress = useBookProgress(bookKey);
++  const progress = useShownProgress(bookKey);
+   // Active highlight: keep visual "current" state but don't scroll from the
+   // item itself anymore — the parent (virtualized) BooknoteView handles
+   // scrolling via virtuosoRef.scrollToIndex, avoiding N getBoundingClientRect
+@@ -161,7 +173,7 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+   const buildSourceMarkdown = () => {
+     const bookHash = item.bookHash || bookKey.split('-')[0]!;
+     const linkType =
+-      getViewSettings(bookKey)?.noteExportConfig?.linkType ?? DEFAULT_NOTE_EXPORT_CONFIG.linkType;
++      viewSettings?.noteExportConfig?.linkType ?? DEFAULT_NOTE_EXPORT_CONFIG.linkType;
+     const url = buildAnnotationUrl({ bookHash, noteId: item.id, cfi: item.cfi }, linkType);
+     const linkLabel = item.page
+       ? _('Page: {{number}}', { number: item.page })
+@@ -296,17 +308,31 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
              onClick={(e) => e.stopPropagation()}
              onChange={() => onToggleSelection(item.id)}
            />
@@ -795,7 +1494,7 @@ index 9b8c65f..153576a 100644
            style={
              {
                '--top-override': '0.7rem',
-@@ -344,12 +369,12 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
+@@ -344,12 +370,12 @@ const BooknoteItem: React.FC<BooknoteItemProps> = ({
                    {
                      ...(item.style === 'highlight'
                        ? {
@@ -811,10 +1510,15 @@ index 9b8c65f..153576a 100644
                        : {}),
                    } as React.CSSProperties
 diff --git a/apps/readest-app/src/app/reader/components/sidebar/BooknoteView.tsx b/apps/readest-app/src/app/reader/components/sidebar/BooknoteView.tsx
-index 9b8110a..beed782 100644
+index 9b8110a..ac60160 100644
 --- a/apps/readest-app/src/app/reader/components/sidebar/BooknoteView.tsx
 +++ b/apps/readest-app/src/app/reader/components/sidebar/BooknoteView.tsx
-@@ -11,6 +11,7 @@ import { useBookConfig, useBookDataStore } from '@/store/bookDataStore';
+@@ -7,17 +7,18 @@ import { PiMagnifyingGlass, PiNotePencil } from 'react-icons/pi';
+ import { RiBookmark3Line, RiBookmarkLine, RiDeleteBinLine } from 'react-icons/ri';
+ import { FiCopy } from 'react-icons/fi';
+ 
+-import { useBookConfig, useBookDataStore } from '@/store/bookDataStore';
++import { useBookDataStore } from '@/store/bookDataStore';
  import { useEnv } from '@/context/EnvContext';
  import { useReaderStore } from '@/store/readerStore';
  import { useSettingsStore } from '@/store/settingsStore';
@@ -822,6 +1526,14 @@ index 9b8110a..beed782 100644
  import { writeTextToClipboard } from '@/utils/clipboard';
  import { nextBooknoteStamp } from '@/utils/booknoteStamp';
  import {
+   expandAllRenderedSections,
+   removeGlobalAnnotationOverlays,
+ } from '../../utils/globalAnnotations';
+-import { useBookProgress } from '@/store/readerProgressStore';
++import { useShownBookConfig, useShownProgress } from '../../hooks/useShownProgress';
+ import { useSidebarStore } from '@/store/sidebarStore';
+ import { findTocItemBS } from '@/services/nav';
+ import { findNearestCfi } from '@/utils/cfi';
 @@ -39,7 +40,7 @@ import {
    isAnnotationEntry,
    collectAnnotationFacets,
@@ -831,14 +1543,20 @@ index 9b8110a..beed782 100644
    getHighlightColorLabel,
    isDefaultHighlightColor,
    removeBookNoteOverlays,
-@@ -69,6 +70,7 @@ const BooknoteView: React.FC<{
+@@ -69,10 +70,11 @@ const BooknoteView: React.FC<{
    const iconSize16 = useResponsiveSize(16);
    const { envConfig } = useEnv();
    const { settings } = useSettingsStore();
 +  const isDarkMode = useThemeStore((s) => s.isDarkMode);
    const { setActiveBooknoteType, setBooknoteResults, isSearchBarVisible, setSearchBarVisible } =
      useSidebarStore();
-   const config = useBookConfig(bookKey)!;
+-  const config = useBookConfig(bookKey)!;
+-  const progress = useBookProgress(bookKey);
++  const config = useShownBookConfig(bookKey)!;
++  const progress = useShownProgress(bookKey);
+   const allNotes = config.booknotes ?? [];
+ 
+   const [filterKind, setFilterKind] = useState<AnnotationFilterKind>('all');
 @@ -580,7 +582,15 @@ const BooknoteView: React.FC<{
                  >
                    <span
@@ -857,28 +1575,69 @@ index 9b8110a..beed782 100644
                  </button>
                );
 diff --git a/apps/readest-app/src/app/reader/components/sidebar/Content.tsx b/apps/readest-app/src/app/reader/components/sidebar/Content.tsx
-index 5c08560..20cbad0 100644
+index 5c08560..e71a284 100644
 --- a/apps/readest-app/src/app/reader/components/sidebar/Content.tsx
 +++ b/apps/readest-app/src/app/reader/components/sidebar/Content.tsx
-@@ -7,6 +7,7 @@ import { useReaderStore } from '@/store/readerStore';
+@@ -5,11 +5,14 @@ import React, { useEffect, useRef, useState } from 'react';
+ import { BookDoc } from '@/libs/document';
+ import { useReaderStore } from '@/store/readerStore';
  import { useSidebarStore } from '@/store/sidebarStore';
- import { useBookDataStore, useBookConfig } from '@/store/bookDataStore';
+-import { useBookDataStore, useBookConfig } from '@/store/bookDataStore';
++import { useBookDataStore } from '@/store/bookDataStore';
  import { useSettingsStore } from '@/store/settingsStore';
++import { useReaderProgressStore } from '@/store/readerProgressStore';
 +import { getBaseFontSize } from '@/utils/style';
  import { OverlayScrollbarsComponent } from 'overlayscrollbars-react';
  import 'overlayscrollbars/overlayscrollbars.css';
  
-@@ -21,7 +22,8 @@ const SidebarContent: React.FC<{
++import { useShownBookConfig } from '../../hooks/useShownProgress';
+ import TOCView from './TOCView';
+ import TabNavigation from './TabNavigation';
+ 
+@@ -17,16 +20,21 @@ import TabNavigation from './TabNavigation';
+ const BooknoteView = dynamic(() => import('./BooknoteView'), { ssr: false });
+ const ChatHistoryView = dynamic(() => import('./ChatHistoryView'), { ssr: false });
+ 
++// After the reading position is known, until the page it belongs to is on the screen.
++const PAGE_DRAWN_MS = 100;
++
+ const SidebarContent: React.FC<{
    bookDoc: BookDoc;
    sideBarBookKey: string;
  }> = ({ bookDoc, sideBarBookKey }) => {
 -  const { setHoveredBookKey } = useReaderStore();
-+  const { setHoveredBookKey, getViewSettings } = useReaderStore();
-+  const viewSettings = getViewSettings?.(sideBarBookKey);
-   const { setSideBarVisible, setSearchBarVisible } = useSidebarStore();
+-  const { setSideBarVisible, setSearchBarVisible } = useSidebarStore();
++  const setHoveredBookKey = useReaderStore((s) => s.setHoveredBookKey);
++  const viewSettings = useReaderStore((s) => s.getViewSettings?.(sideBarBookKey));
++  const setSideBarVisible = useSidebarStore((s) => s.setSideBarVisible);
++  const setSearchBarVisible = useSidebarStore((s) => s.setSearchBarVisible);
    const getConfig = useBookDataStore((s) => s.getConfig);
    const setConfig = useBookDataStore((s) => s.setConfig);
-@@ -92,6 +94,12 @@ const SidebarContent: React.FC<{
+   const { settings } = useSettingsStore();
+-  const config = useBookConfig(sideBarBookKey);
++  const config = useShownBookConfig(sideBarBookKey);
+   const [activeTab, setActiveTab] = useState(config?.viewSettings?.sideBarTab || 'toc');
+   const [fade, setFade] = useState(false);
+   const [targetTab, setTargetTab] = useState(activeTab);
+@@ -34,6 +42,17 @@ const SidebarContent: React.FC<{
+   const isMobile = window.innerWidth < 640 || window.innerHeight < 640;
+   const aiEnabled = settings?.aiSettings?.enabled ?? false;
+ 
++  // On e-ink the annotations and bookmarks wait for the book's page: a long list takes as long to
++  // draw as the page does, and it would be drawn once more when the reading position is known.
++  const hasPosition = useReaderProgressStore((s) => !!s.progresses[sideBarBookKey]);
++  const [isPageDrawn, setIsPageDrawn] = useState(hasPosition);
++  useEffect(() => {
++    if (!hasPosition || isPageDrawn) return;
++    const timer = setTimeout(() => setIsPageDrawn(true), PAGE_DRAWN_MS);
++    return () => clearTimeout(timer);
++  }, [hasPosition, isPageDrawn]);
++  const areNotesReady = isPageDrawn || !viewSettings?.isEink;
++
+   const configuredTab = config?.viewSettings?.sideBarTab || 'toc';
+   useEffect(() => {
+     if (transitionTimeoutRef.current) clearTimeout(transitionTimeoutRef.current);
+@@ -92,6 +111,12 @@ const SidebarContent: React.FC<{
            'sidebar-content flex h-full min-h-0 grow flex-col shadow-inner',
            'font-sans text-base font-normal sm:text-sm',
          )}
@@ -891,6 +1650,764 @@ index 5c08560..20cbad0 100644
        >
          {targetTab === 'history' ? (
            <ChatHistoryView bookKey={sideBarBookKey} />
+@@ -120,10 +145,10 @@ const SidebarContent: React.FC<{
+               {targetTab === 'toc' && (bookDoc.toc || bookDoc.getPageThumbnail) && (
+                 <TOCView toc={bookDoc.toc ?? []} bookDoc={bookDoc} bookKey={sideBarBookKey} />
+               )}
+-              {targetTab === 'annotations' && (
++              {targetTab === 'annotations' && areNotesReady && (
+                 <BooknoteView type='annotation' toc={bookDoc.toc ?? []} bookKey={sideBarBookKey} />
+               )}
+-              {targetTab === 'bookmarks' && (
++              {targetTab === 'bookmarks' && areNotesReady && (
+                 <BooknoteView type='bookmark' toc={bookDoc.toc ?? []} bookKey={sideBarBookKey} />
+               )}
+             </div>
+diff --git a/apps/readest-app/src/app/reader/components/sidebar/SearchResults.tsx b/apps/readest-app/src/app/reader/components/sidebar/SearchResults.tsx
+index 4044371..4e279aa 100644
+--- a/apps/readest-app/src/app/reader/components/sidebar/SearchResults.tsx
++++ b/apps/readest-app/src/app/reader/components/sidebar/SearchResults.tsx
+@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
+ import { BookSearchMatch, BookSearchResult, SearchExcerpt } from '@/types/book';
+ import { FoliateView } from '@/types/view';
+ import { useReaderStore } from '@/store/readerStore';
+-import { useBookProgress } from '@/store/readerProgressStore';
++import { useShownProgress } from '../../hooks/useShownProgress';
+ import { useSidebarStore } from '@/store/sidebarStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { findNearestCfi } from '@/utils/cfi';
+@@ -292,7 +292,7 @@ const SearchResults: React.FC<SearchResultsProps> = ({ bookKey, results, onSelec
+   // sidebar store is quiet (a page with no search hits never bumps
+   // searchResultIndex). See readerProgressStore for why this is a dedicated
+   // store instead of readerStore.
+-  const progress = useBookProgress(bookKey);
++  const progress = useShownProgress(bookKey);
+   const { searchProgress, searchError } = getSearchNavState(bookKey);
+   const [collapsedSections, setCollapsedSections] = useState<Set<string>>(() => new Set());
+ 
+diff --git a/apps/readest-app/src/app/reader/components/sidebar/SideBar.tsx b/apps/readest-app/src/app/reader/components/sidebar/SideBar.tsx
+index 4df5b4b..979e1d0 100644
+--- a/apps/readest-app/src/app/reader/components/sidebar/SideBar.tsx
++++ b/apps/readest-app/src/app/reader/components/sidebar/SideBar.tsx
+@@ -1,5 +1,5 @@
+ import clsx from 'clsx';
+-import { useCallback, useEffect, useState } from 'react';
++import React, { useCallback, useEffect, useRef, useState } from 'react';
+ import { useMediaQuery } from 'react-responsive';
+ 
+ import { useSettingsStore } from '@/store/settingsStore';
+@@ -34,6 +34,44 @@ const isLandscapeScreen = () =>
+     ? screen.orientation.type.startsWith('landscape')
+     : window.innerWidth > window.innerHeight;
+ 
++/**
++ * The panel around the sidebar's content. On e-ink it stays in the document once it has been open,
++ * out of sight, so that showing it again takes a change of style instead of building it anew.
++ */
++const SideBarPanel: React.FC<
++  React.PropsWithChildren<{
++    panelRef: React.RefObject<HTMLDivElement | null>;
++    isShown: boolean;
++    isPinned: boolean;
++    isMobile: boolean;
++    uiRtl: boolean;
++    dir: 'rtl' | 'ltr';
++    className: string;
++    style: React.CSSProperties;
++  }>
++> = ({ panelRef, isShown, isPinned, isMobile, uiRtl, dir, className, style, children }) => {
++  const _ = useTranslation();
++  const isInFlow = isPinned && isShown;
++
++  return (
++    <div
++      ref={panelRef}
++      className={clsx(className, isInFlow ? 'z-20' : 'z-[45]', !isPinned && 'shadow-2xl')}
++      role='navigation'
++      aria-label={_('Sidebar')}
++      aria-hidden={isShown ? undefined : true}
++      dir={dir}
++      style={{
++        ...style,
++        position: isMobile ? 'fixed' : isInFlow ? 'relative' : 'absolute',
++        ...(isShown ? null : { visibility: 'hidden', [uiRtl ? 'right' : 'left']: '-100%' }),
++      }}
++    >
++      {children}
++    </div>
++  );
++};
++
+ const SideBar = ({}) => {
+   const _ = useTranslation();
+   const { appService } = useEnv();
+@@ -216,6 +254,10 @@ const SideBar = ({}) => {
+     getView(sideBarBookKey)?.goTo(cfi, { focus: true, step: 'search' });
+   };
+ 
++  // What the panel last showed, and what that was made from: it is made anew only when that
++  // changes, and never while it is out of sight.
++  const keptRef = useRef<{ from: unknown[]; content: React.ReactNode } | null>(null);
++
+   const bookData = useBookData(sideBarBookKey);
+   const bookConfig = useBookConfig(sideBarBookKey);
+   if (!sideBarBookKey) return null;
+@@ -233,16 +275,125 @@ const SideBar = ({}) => {
+   // search in the toolbar instead of the in-book text search.
+   const isAnnotationsTab = bookConfig?.viewSettings?.sideBarTab === 'annotations';
+ 
+-  return isSideBarVisible ? (
++  const from = [
++    sideBarBookKey,
++    book,
++    bookDoc,
++    settings,
++    sideBarWidth,
++    isSideBarPinned,
++    isMobile,
++    isShortWindow,
++    isSearchBarVisible,
++    isAnnotationsTab,
++    searchResults,
++    searchTerm,
++    uiRtl,
++  ];
++  const isKept = !!viewSettings?.isEink && !isMobile && keptRef.current?.from[0] === sideBarBookKey;
++  if (!isKept) keptRef.current = null;
++  if (isSideBarVisible && !from.every((value, i) => value === keptRef.current?.from[i])) {
++    keptRef.current = {
++      from,
++      content: (
++        <>
++          <style jsx>{`
++          @media (max-width: 640px) {
++            .sidebar-container {
++              border-top-left-radius: 16px;
++              border-top-right-radius: 16px;
++            }
++            .overlay {
++              transition: opacity 0.3s ease-in-out;
++            }
++          }
++        `}</style>
++          <div
++            className={clsx(
++              'drag-bar absolute top-0 h-full w-0.5 cursor-col-resize bg-transparent p-1',
++              uiRtl ? '-left-2' : '-right-2',
++              isMobile && 'hidden',
++            )}
++            role='slider'
++            tabIndex={0}
++            aria-label={_('Resize Sidebar')}
++            aria-orientation='horizontal'
++            aria-valuenow={parseFloat(sideBarWidth)}
++            onMouseDown={handleHorizontalDragStart}
++            onTouchStart={handleHorizontalDragStart}
++            onKeyDown={handleDragKeyDown}
++          ></div>
++          <div className='shrink-0'>
++            {isMobile && (
++              <div
++                role='slider'
++                tabIndex={0}
++                aria-label={_('Resize Sidebar')}
++                aria-orientation='vertical'
++                aria-valuenow={sidebarHeight.current}
++                className='drag-handle flex h-6 max-h-6 min-h-6 w-full cursor-row-resize items-center justify-center'
++                onMouseDown={handleVerticalDragStart}
++                onTouchStart={handleVerticalDragStart}
++              >
++                <div className='bg-base-content/50 h-1 w-10 rounded-full'></div>
++              </div>
++            )}
++            <SidebarHeader
++              bookKey={sideBarBookKey!}
++              isPinned={isSideBarPinned}
++              isSearchBarVisible={isSearchBarVisible}
++              showBookDetails={isShortWindow}
++              onClose={() => setSideBarVisible(false)}
++              onTogglePin={handleSideBarTogglePin}
++              onToggleSearchBar={handleToggleSearchBar}
++            />
++            <div
++              className={clsx('search-bar', {
++                'search-bar-visible': isSearchBarVisible && !isAnnotationsTab,
++              })}
++            >
++              <SearchBar
++                isVisible={isSearchBarVisible && !isAnnotationsTab}
++                bookKey={sideBarBookKey!}
++                onHideSearchBar={handleHideSearchBar}
++              />
++            </div>
++            {!isShortWindow && (
++              <div className='border-base-300/50 eink:border-base-content border-b px-3'>
++                <BookCard book={book} />
++              </div>
++            )}
++          </div>
++          {isSearchBarVisible && !isAnnotationsTab && searchResults && searchTerm ? (
++            <SearchResults
++              bookKey={sideBarBookKey!}
++              results={searchResults}
++              onSelectResult={handleSearchResultClick}
++            />
++          ) : (
++            <SidebarContent bookDoc={bookDoc} sideBarBookKey={sideBarBookKey!} />
++          )}
++        </>
++      ),
++    };
++  }
++  if (!keptRef.current) return null;
++
++  return (
+     <>
+-      {!isSideBarPinned && (
++      {isSideBarVisible && !isSideBarPinned && (
+         <Overlay
+           className={clsx('z-[45]', viewSettings?.isEink ? '' : 'bg-black/50 sm:bg-black/20')}
+           onDismiss={handleClickOverlay}
+         />
+       )}
+-      <div
+-        ref={sidebarRef}
++      <SideBarPanel
++        panelRef={sidebarRef}
++        isShown={isSideBarVisible}
++        isPinned={isSideBarPinned}
++        isMobile={isMobile}
++        uiRtl={uiRtl}
++        dir={viewSettings?.rtl && languageDir === 'rtl' ? 'rtl' : 'ltr'}
+         className={clsx(
+           'sidebar-container flex min-w-60 select-none flex-col',
+           'full-height transition-[padding-top] duration-300',
+@@ -251,17 +402,12 @@ const SideBar = ({}) => {
+             (uiRtl
+               ? 'rounded-window-top-right rounded-window-bottom-right'
+               : 'rounded-window-top-left rounded-window-bottom-left'),
+-          isSideBarPinned ? 'z-20' : 'z-[45] shadow-2xl',
+           // Physical edge: the rule faces the page whatever the book's `dir`.
+           viewSettings?.isEink && clsx('border-base-content', uiRtl ? 'border-l' : 'border-r'),
+         )}
+-        role='navigation'
+-        aria-label={_('Sidebar')}
+-        dir={viewSettings?.rtl && languageDir === 'rtl' ? 'rtl' : 'ltr'}
+         style={{
+           width: isMobile ? '100%' : `${sideBarWidth}`,
+           maxWidth: isMobile ? '100%' : `${MAX_SIDEBAR_WIDTH * 100}%`,
+-          position: isMobile ? 'fixed' : isSideBarPinned ? 'relative' : 'absolute',
+           paddingTop: `${getPanelTopInset({
+             isMobile,
+             isFullHeightInMobile,
+@@ -279,85 +425,10 @@ const SideBar = ({}) => {
+           ),
+         }}
+       >
+-        <style jsx>{`
+-          @media (max-width: 640px) {
+-            .sidebar-container {
+-              border-top-left-radius: 16px;
+-              border-top-right-radius: 16px;
+-            }
+-            .overlay {
+-              transition: opacity 0.3s ease-in-out;
+-            }
+-          }
+-        `}</style>
+-        <div
+-          className={clsx(
+-            'drag-bar absolute top-0 h-full w-0.5 cursor-col-resize bg-transparent p-1',
+-            uiRtl ? '-left-2' : '-right-2',
+-            isMobile && 'hidden',
+-          )}
+-          role='slider'
+-          tabIndex={0}
+-          aria-label={_('Resize Sidebar')}
+-          aria-orientation='horizontal'
+-          aria-valuenow={parseFloat(sideBarWidth)}
+-          onMouseDown={handleHorizontalDragStart}
+-          onTouchStart={handleHorizontalDragStart}
+-          onKeyDown={handleDragKeyDown}
+-        ></div>
+-        <div className='shrink-0'>
+-          {isMobile && (
+-            <div
+-              role='slider'
+-              tabIndex={0}
+-              aria-label={_('Resize Sidebar')}
+-              aria-orientation='vertical'
+-              aria-valuenow={sidebarHeight.current}
+-              className='drag-handle flex h-6 max-h-6 min-h-6 w-full cursor-row-resize items-center justify-center'
+-              onMouseDown={handleVerticalDragStart}
+-              onTouchStart={handleVerticalDragStart}
+-            >
+-              <div className='bg-base-content/50 h-1 w-10 rounded-full'></div>
+-            </div>
+-          )}
+-          <SidebarHeader
+-            bookKey={sideBarBookKey!}
+-            isPinned={isSideBarPinned}
+-            isSearchBarVisible={isSearchBarVisible}
+-            showBookDetails={isShortWindow}
+-            onClose={() => setSideBarVisible(false)}
+-            onTogglePin={handleSideBarTogglePin}
+-            onToggleSearchBar={handleToggleSearchBar}
+-          />
+-          <div
+-            className={clsx('search-bar', {
+-              'search-bar-visible': isSearchBarVisible && !isAnnotationsTab,
+-            })}
+-          >
+-            <SearchBar
+-              isVisible={isSearchBarVisible && !isAnnotationsTab}
+-              bookKey={sideBarBookKey!}
+-              onHideSearchBar={handleHideSearchBar}
+-            />
+-          </div>
+-          {!isShortWindow && (
+-            <div className='border-base-300/50 eink:border-base-content border-b px-3'>
+-              <BookCard book={book} />
+-            </div>
+-          )}
+-        </div>
+-        {isSearchBarVisible && !isAnnotationsTab && searchResults && searchTerm ? (
+-          <SearchResults
+-            bookKey={sideBarBookKey!}
+-            results={searchResults}
+-            onSelectResult={handleSearchResultClick}
+-          />
+-        ) : (
+-          <SidebarContent bookDoc={bookDoc} sideBarBookKey={sideBarBookKey!} />
+-        )}
+-      </div>
++        {keptRef.current.content}
++      </SideBarPanel>
+     </>
+-  ) : null;
++  );
+ };
+ 
+ export default SideBar;
+diff --git a/apps/readest-app/src/app/reader/components/sidebar/TOCView.tsx b/apps/readest-app/src/app/reader/components/sidebar/TOCView.tsx
+index b64436b..4d71696 100644
+--- a/apps/readest-app/src/app/reader/components/sidebar/TOCView.tsx
++++ b/apps/readest-app/src/app/reader/components/sidebar/TOCView.tsx
+@@ -1,4 +1,5 @@
+ import React, {
++  memo,
+   useCallback,
+   useEffect,
+   useId,
+@@ -6,7 +7,6 @@ import React, {
+   useMemo,
+   useRef,
+   useState,
+-  useSyncExternalStore,
+ } from 'react';
+ import { Virtuoso, VirtuosoHandle } from 'react-virtuoso';
+ import { useOverlayScrollbars } from 'overlayscrollbars-react';
+@@ -15,17 +15,16 @@ import 'overlayscrollbars/overlayscrollbars.css';
+ import { BookDoc, TOCItem } from '@/libs/document';
+ import { BookProgress } from '@/types/book';
+ import { useReaderStore } from '@/store/readerStore';
+-import { useBookProgress } from '@/store/readerProgressStore';
+ import { useBookDataStore } from '@/store/bookDataStore';
+ import { useSidebarStore } from '@/store/sidebarStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { eventDispatcher } from '@/utils/event';
+-import { getChapterScreensVersion, subscribeChapterScreens } from '@/utils/chapterScreens';
+ import {
+   getLocationScreenPages,
+   getScreenPageInfo,
+   usesScreenPages,
+ } from '../../utils/screenPages';
++import { useShownChapterScreens, useShownProgress } from '../../hooks/useShownProgress';
+ import { useTextTranslation } from '../../hooks/useTextTranslation';
+ import {
+   buildTOCDisplayItems,
+@@ -124,16 +123,27 @@ const getInitialScrollTarget = (
+   return { index: idx > 0 ? idx : 0, expanded };
+ };
+ 
++// On its own, because it follows every page turn, also while the sidebar is out of sight.
++const TOCTranslation: React.FC<{
++  bookKey: string;
++  containerRef: React.RefObject<HTMLDivElement | null>;
++}> = ({ bookKey, containerRef }) => {
++  useTextTranslation(bookKey, containerRef.current, false, 'translation-target-toc');
++  return null;
++};
++
+ const TOCView: React.FC<{
+   bookKey: string;
+   bookDoc: BookDoc;
+   toc: TOCItem[];
+ }> = ({ bookKey, bookDoc, toc }) => {
+   const _ = useTranslation();
+-  const { getView, getViewSettings, getProgress } = useReaderStore();
+-  const { sideBarBookKey, isSideBarVisible } = useSidebarStore();
+-  const progress = useBookProgress(bookKey);
+-  const viewSettings = getViewSettings(bookKey);
++  const getView = useReaderStore((s) => s.getView);
++  const getProgress = useReaderStore((s) => s.getProgress);
++  const sideBarBookKey = useSidebarStore((s) => s.sideBarBookKey);
++  const isSideBarVisible = useSidebarStore((s) => s.isSideBarVisible);
++  const progress = useShownProgress(bookKey);
++  const viewSettings = useReaderStore((s) => s.getViewSettings(bookKey));
+   const isEink = !!viewSettings?.isEink;
+ 
+   // An Audiobookshelf comic keeps ABS as its library format.
+@@ -254,8 +264,6 @@ const TOCView: React.FC<{
+     setScroller(el instanceof HTMLElement ? el : null);
+   }, []);
+ 
+-  useTextTranslation(bookKey, containerRef.current, false, 'translation-target-toc');
+-
+   useLayoutEffect(() => {
+     const updateHeight = () => {
+       if (containerRef.current) {
+@@ -294,7 +302,7 @@ const TOCView: React.FC<{
+   // screen pages the footer shows.
+   const isFixedLayout = useBookDataStore((s) => !!s.getBookData(bookKey)?.isFixedLayout);
+   const screenPages = usesScreenPages(viewSettings, isFixedLayout, bookDoc.sections);
+-  const screensVersion = useSyncExternalStore(subscribeChapterScreens, getChapterScreensVersion);
++  const screensVersion = useShownChapterScreens();
+   const locationScreenPages = useMemo(
+     () => (screenPages ? getLocationScreenPages(bookKey, bookDoc.sections) : null),
+     [screenPages, bookKey, bookDoc.sections, screensVersion],
+@@ -469,8 +477,68 @@ const TOCView: React.FC<{
+     pendingScrollRef.current = false;
+   }, [displayItems, activeHref, currentPage, isSideBarVisible, isEink]);
+ 
++  // Steady while nothing in it changes, so that Virtuoso leaves the rows alone.
++  const renderRow = useCallback(
++    (index: number, row: TOCDisplayItem) => {
++      if (isPageThumbnailsItem(row)) {
++        return (
++          <PageThumbnailsRow
++            bookKey={bookKey}
++            bookDoc={bookDoc}
++            depth={row.depth}
++            pages={row.pages}
++            columns={thumbnailsPerRow}
++            comic={comic}
++            currentPage={currentPage}
++            onPageClick={handlePageClick}
++          />
++        );
++      }
++      const id = `${treeId}-${index}`;
++      if (isCurrentPositionItem(row)) {
++        return (
++          <CurrentPositionRow
++            id={id}
++            isFocused={index === focusIndex}
++            depth={row.depth}
++            page={row.page}
++            onClick={handleCurrentPositionClick}
++          />
++        );
++      }
++      return (
++        <StaticListRow
++          id={id}
++          isFocused={index === focusIndex}
++          bookKey={bookKey}
++          flatItem={row}
++          activeHref={activeHref}
++          screenPage={row.item.location ? locationScreenPages?.get(row.item.location) : undefined}
++          onToggleExpand={handleToggleExpand}
++          onItemClick={handleItemClick}
++        />
++      );
++    },
++    [
++      treeId,
++      bookKey,
++      bookDoc,
++      comic,
++      currentPage,
++      focusIndex,
++      activeHref,
++      thumbnailsPerRow,
++      locationScreenPages,
++      handlePageClick,
++      handleCurrentPositionClick,
++      handleToggleExpand,
++      handleItemClick,
++    ],
++  );
++
+   return (
+     <div ref={containerRef} className='toc-list rounded-sm'>
++      <TOCTranslation bookKey={bookKey} containerRef={containerRef} />
+       <div ref={osRootRef} data-overlayscrollbars-initialize='' style={{ height: containerHeight }}>
+         {containerWidth !== undefined && (
+           <Virtuoso
+@@ -513,48 +581,7 @@ const TOCView: React.FC<{
+             }}
+             style={{ height: containerHeight }}
+             data={displayItems}
+-            itemContent={(index, row) => {
+-              if (isPageThumbnailsItem(row)) {
+-                return (
+-                  <PageThumbnailsRow
+-                    bookKey={bookKey}
+-                    bookDoc={bookDoc}
+-                    depth={row.depth}
+-                    pages={row.pages}
+-                    columns={thumbnailsPerRow}
+-                    comic={comic}
+-                    currentPage={currentPage}
+-                    onPageClick={handlePageClick}
+-                  />
+-                );
+-              }
+-              const id = `${treeId}-${index}`;
+-              if (isCurrentPositionItem(row)) {
+-                return (
+-                  <CurrentPositionRow
+-                    id={id}
+-                    isFocused={index === focusIndex}
+-                    depth={row.depth}
+-                    page={row.page}
+-                    onClick={handleCurrentPositionClick}
+-                  />
+-                );
+-              }
+-              return (
+-                <StaticListRow
+-                  id={id}
+-                  isFocused={index === focusIndex}
+-                  bookKey={bookKey}
+-                  flatItem={row}
+-                  activeHref={activeHref}
+-                  screenPage={
+-                    row.item.location ? locationScreenPages?.get(row.item.location) : undefined
+-                  }
+-                  onToggleExpand={handleToggleExpand}
+-                  onItemClick={handleItemClick}
+-                />
+-              );
+-            }}
++            itemContent={renderRow}
+             overscan={500}
+           />
+         )}
+@@ -562,4 +589,4 @@ const TOCView: React.FC<{
+     </div>
+   );
+ };
+-export default TOCView;
++export default memo(TOCView);
+diff --git a/apps/readest-app/src/app/reader/hooks/useIframeEvents.ts b/apps/readest-app/src/app/reader/hooks/useIframeEvents.ts
+index e1e3d68..f277e6d 100644
+--- a/apps/readest-app/src/app/reader/hooks/useIframeEvents.ts
++++ b/apps/readest-app/src/app/reader/hooks/useIframeEvents.ts
+@@ -1,6 +1,7 @@
+ import { useEffect, useRef } from 'react';
+ import { useReaderStore } from '@/store/readerStore';
+ import { useBookDataStore } from '@/store/bookDataStore';
++import { isSelectingPen } from '@/utils/devicePen';
+ import { eventDispatcher } from '@/utils/event';
+ import { MAX_ZOOM_LEVEL, MIN_ZOOM_LEVEL } from '@/services/constants';
+ import type { FoliateView } from '@/types/view';
+@@ -775,6 +776,7 @@ export const useTouchEvent = (bookKey: string) => {
+       const deltaX = touchEnd.screenX - touchStart.screenX;
+       if (
+         deltaY < -10 &&
++        !isSelectingPen() &&
+         Math.abs(deltaY) > Math.abs(deltaX) * 2 &&
+         Math.abs(deltaX) < windowWidth * 0.3
+       ) {
+diff --git a/apps/readest-app/src/app/reader/hooks/usePageBesideSidebar.ts b/apps/readest-app/src/app/reader/hooks/usePageBesideSidebar.ts
+new file mode 100644
+index 0000000..db247cd
+--- /dev/null
++++ b/apps/readest-app/src/app/reader/hooks/usePageBesideSidebar.ts
+@@ -0,0 +1,65 @@
++import { useEffect, useRef, useState } from 'react';
++import { useReaderProgressStore } from '@/store/readerProgressStore';
++import { useReaderStore } from '@/store/readerStore';
++import { useSidebarStore } from '@/store/sidebarStore';
++
++// After the moved page is drawn, until it is laid out anew.
++const MOVED_PAGE_DRAWN_MS = 50;
++
++/** The page as it was, beside the sidebar or without it: its width, and what of it shows whole. */
++interface MovedPage {
++  width: number;
++  shown: number;
++}
++
++/**
++ * A pinned sidebar that opens or closes gives the page a new width, and laying out a chapter for it
++ * takes seconds on a slow e-ink reader. There the page moves over as it is first, at once with the
++ * sidebar, and is laid out once that is on the screen. Columns that don't fit whole stay out of
++ * sight until then. Null when the page has its own width, and everywhere else.
++ */
++export const usePageBesideSidebar = (
++  gridRef: React.RefObject<HTMLDivElement | null>,
++  bookKeys: string[],
++): MovedPage | null => {
++  const isBeside = useSidebarStore((s) => s.isSideBarVisible && s.isSideBarPinned);
++  const [laidOutBeside, setLaidOutBeside] = useState(isBeside);
++  const bookKey = bookKeys[0] ?? '';
++  // A book that is still opening has no page to move.
++  const hasPage = useReaderProgressStore((s) => !!s.progresses[bookKey]);
++  const isEink = useReaderStore((s) => !!s.viewStates[bookKey]?.viewSettings?.isEink);
++  const getView = useReaderStore((s) => s.getView);
++  const isMoving = isBeside !== laidOutBeside && hasPage && isEink && bookKeys.length === 1;
++
++  const movedRef = useRef<MovedPage | null>(null);
++  if (!isMoving) {
++    movedRef.current = null;
++  } else if (!movedRef.current && gridRef.current) {
++    const width = gridRef.current.offsetWidth;
++    const room = window.innerWidth - (isBeside ? sidebarWidth() : 0);
++    const column = width / Math.max(1, getView(bookKey)?.renderer.columnCount ?? 1);
++    const shown = room < width ? Math.max(1, Math.floor(room / column)) * column : width;
++    movedRef.current = { width, shown };
++  }
++
++  useEffect(() => {
++    if (!isMoving) {
++      setLaidOutBeside(isBeside);
++      return;
++    }
++    let timer: ReturnType<typeof setTimeout> | undefined;
++    const frame = requestAnimationFrame(() => {
++      timer = setTimeout(() => setLaidOutBeside(isBeside), MOVED_PAGE_DRAWN_MS);
++    });
++    return () => {
++      cancelAnimationFrame(frame);
++      clearTimeout(timer);
++    };
++  }, [isMoving, isBeside]);
++
++  return movedRef.current;
++};
++
++// Not built yet, it is as narrow as it gets (`min-w-60`).
++const sidebarWidth = () =>
++  document.querySelector<HTMLElement>('.sidebar-container')?.offsetWidth || 240;
+diff --git a/apps/readest-app/src/app/reader/hooks/usePagination.ts b/apps/readest-app/src/app/reader/hooks/usePagination.ts
+index 1adc20d..a537213 100644
+--- a/apps/readest-app/src/app/reader/hooks/usePagination.ts
++++ b/apps/readest-app/src/app/reader/hooks/usePagination.ts
+@@ -16,6 +16,8 @@ import {
+   KeyCandidate,
+ } from '@/utils/keybinding';
+ import { getCachedEinkRefreshSupported, refreshEinkScreen } from '@/utils/bridge';
++import { edgesOpenBars } from '@/utils/deviceEdges';
++import { isSelectingPen } from '@/utils/devicePen';
+ import { getReadingRulerMoveDirection } from '../utils/readingRuler';
+ import { isPageOverflowing } from '../utils/pageOverflow';
+ import { isDragPastPanEdge } from '../utils/turnGestureArena';
+@@ -419,13 +421,13 @@ export const usePagination = (
+                 // from the reader's own handlers, which post from this window.
+                 // A fixed-layout page that runs past the viewport hides its
+                 // title, the other way to the toolbar, so the center keeps the
+-                // toolbar (#6866).
++                // toolbar (#6866). So it does where the edges don't open it.
+                 const titleHidden =
+                   bookData.isFixedLayout &&
+                   !viewSettings.vertical &&
+                   !!viewRef.current &&
+                   isPageOverflowing(viewRef.current.renderer);
+-                if (msg.data.media && msg.source === window && !titleHidden) {
++                if (msg.data.media && msg.source === window && !titleHidden && edgesOpenBars()) {
+                   window.postMessage(
+                     { type: 'iframe-open-media', bookKey, ...msg.data.media },
+                     '*',
+@@ -808,7 +810,7 @@ export const usePagination = (
+       const bookData = getBookData(bookKey);
+       const viewSettings = getViewSettings(bookKey);
+       if (!bookData?.isFixedLayout || viewSettings?.scrolled) return false;
+-      if (viewSettings?.disableSwipe) return false;
++      if (viewSettings?.disableSwipe || isSelectingPen()) return false;
+ 
+       const { deltaX, deltaY, deltaT } = detail;
+       // A zoomed page pans under a drag, unless it is pulled past its edge.
+diff --git a/apps/readest-app/src/app/reader/hooks/useShownProgress.ts b/apps/readest-app/src/app/reader/hooks/useShownProgress.ts
+new file mode 100644
+index 0000000..384a7f4
+--- /dev/null
++++ b/apps/readest-app/src/app/reader/hooks/useShownProgress.ts
+@@ -0,0 +1,46 @@
++import { useEffect, useRef, useSyncExternalStore } from 'react';
++import { BookProgress } from '@/types/book';
++import { useShallow } from 'zustand/react/shallow';
++import { SteadyBookConfig, steadyBookConfig, useBookDataStore } from '@/store/bookDataStore';
++import { useReaderProgressStore } from '@/store/readerProgressStore';
++import { useSidebarStore } from '@/store/sidebarStore';
++import { getChapterScreensVersion, subscribeChapterScreens } from '@/utils/chapterScreens';
++
++// On e-ink the sidebar stays in the document while it is out of sight (see SideBar). Until it shows
++// again its lists keep what they last showed, so that a page turn has nothing to draw for them.
++
++export const useShownProgress = (bookKey: string): BookProgress | null => {
++  const isShown = useSidebarStore((s) => s.isSideBarVisible);
++  const held = useRef<BookProgress | null>(null);
++  const progress = useReaderProgressStore((s) =>
++    isShown ? (s.progresses[bookKey] ?? null) : held.current,
++  );
++  useEffect(() => {
++    held.current = progress;
++  }, [progress]);
++  return progress;
++};
++
++export const useShownBookConfig = (bookKey: string): SteadyBookConfig | null => {
++  const isShown = useSidebarStore((s) => s.isSideBarVisible);
++  const held = useRef<SteadyBookConfig | null>(null);
++  const config = useBookDataStore(
++    useShallow((s) => (isShown ? steadyBookConfig(s.getConfig(bookKey)) : held.current)),
++  );
++  useEffect(() => {
++    held.current = config;
++  }, [config]);
++  return config;
++};
++
++export const useShownChapterScreens = (): number => {
++  const isShown = useSidebarStore((s) => s.isSideBarVisible);
++  const held = useRef(0);
++  const version = useSyncExternalStore(subscribeChapterScreens, () =>
++    isShown ? getChapterScreensVersion() : held.current,
++  );
++  useEffect(() => {
++    held.current = version;
++  }, [version]);
++  return version;
++};
+diff --git a/apps/readest-app/src/app/reader/hooks/useTextSelector.ts b/apps/readest-app/src/app/reader/hooks/useTextSelector.ts
+index c01b496..c27c39a 100644
+--- a/apps/readest-app/src/app/reader/hooks/useTextSelector.ts
++++ b/apps/readest-app/src/app/reader/hooks/useTextSelector.ts
+@@ -1363,7 +1363,8 @@ export const useTextSelector = (
+   };
+   // Ends the touch gesture and processes a selectionchange that was deferred
+   // while the finger was down (see handleSelectionchange): the selection state
+-  // updates once, so the annotation popup appears once, at the release.
++  // updates once, so the annotation popup appears once, at the release. Returns
++  // whether there was one.
+   const handleTouchEnd = () => {
+     clearLookupPreview();
+     isTouchStarted.current = false;
+@@ -1372,9 +1373,10 @@ export const useTextSelector = (
+     endSelectionDrag();
+     const pending = pendingTouchSelection.current;
+     pendingTouchSelection.current = null;
+-    if (!pending) return;
++    if (!pending) return false;
+     const sel = pending.doc.getSelection() as Selection;
+     publishSelectionChange(sel, pending.index, isTouchWordSelection(sel));
++    return true;
+   };
+ 
+   // Android sends no touch for a drag of the WebView's own selection handles
 diff --git a/apps/readest-app/src/app/reader/utils/annotatorUtil.ts b/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
 index 7e3fceb..2d9cbc6 100644
 --- a/apps/readest-app/src/app/reader/utils/annotatorUtil.ts
@@ -949,6 +2466,22 @@ index 7e3fceb..2d9cbc6 100644
    // Choose what to draw from the overlay's `value` (cfi vs NOTE_PREFIX+cfi),
    // not from `annotation.note`: a unified record (style + note) is added as
    // two overlays and must draw a highlight for the cfi overlay AND a bubble
+diff --git a/apps/readest-app/src/app/reader/utils/screenPages.ts b/apps/readest-app/src/app/reader/utils/screenPages.ts
+index b594d03..6b85eb6 100644
+--- a/apps/readest-app/src/app/reader/utils/screenPages.ts
++++ b/apps/readest-app/src/app/reader/utils/screenPages.ts
+@@ -95,8 +95,9 @@ export const getLocationScreenPages = (bookKey: string, sections: ScreenPageSect
+     pages.set(location, pageAt(0));
+     const addFragments = (fragments: SectionFragment[] | undefined) =>
+       fragments?.forEach((fragment) => {
+-        if (fragment.location && span > 0) {
+-          const offset = (fragment.location.current - location.current) / span;
++        if (fragment.location) {
++          // A short file, such as a part's title page, can start and end in the same location.
++          const offset = span > 0 ? (fragment.location.current - location.current) / span : 0;
+           pages.set(fragment.location, pageAt(Math.min(1, Math.max(0, offset))));
+         }
+         addFragments(fragment.fragments);
 diff --git a/apps/readest-app/src/components/Dialog.tsx b/apps/readest-app/src/components/Dialog.tsx
 index d00f76a..4706e89 100644
 --- a/apps/readest-app/src/components/Dialog.tsx
@@ -1403,25 +2936,59 @@ index 25cfb22..2c534d5 100644
  export const READING_RULER_COLORS: Record<ReadingRulerColor, string> = {
    transparent: '#00000000',
    yellow: '#facc15',
+diff --git a/apps/readest-app/src/store/bookDataStore.ts b/apps/readest-app/src/store/bookDataStore.ts
+index 833448a..8e8d8ac 100644
+--- a/apps/readest-app/src/store/bookDataStore.ts
++++ b/apps/readest-app/src/store/bookDataStore.ts
+@@ -275,17 +275,16 @@ export const useBookData = (key: string | null): Omit<BookData, 'config'> | null
+ 
+ /** A book's config without what a page turn writes: the progress and location (useBookProgress
+  * has them) and the auto-save's updatedAt. */
+-export const useBookConfig = (
+-  key: string | null,
+-): Omit<BookConfig, 'progress' | 'location' | 'updatedAt'> | null =>
+-  useBookDataStore(
+-    useShallow((s) => {
+-      const config = s.getConfig(key);
+-      if (!config) return null;
+-      const { progress: _progress, location: _location, updatedAt: _updatedAt, ...rest } = config;
+-      return rest;
+-    }),
+-  );
++export const useBookConfig = (key: string | null): SteadyBookConfig | null =>
++  useBookDataStore(useShallow((s) => steadyBookConfig(s.getConfig(key))));
++
++export type SteadyBookConfig = Omit<BookConfig, 'progress' | 'location' | 'updatedAt'>;
++
++export const steadyBookConfig = (config: BookConfig | null): SteadyBookConfig | null => {
++  if (!config) return null;
++  const { progress: _progress, location: _location, updatedAt: _updatedAt, ...rest } = config;
++  return rest;
++};
+ 
+ const BOOK_PURGED_EVENT = 'book-purged';
+ 
 diff --git a/apps/readest-app/src/styles/globals.css b/apps/readest-app/src/styles/globals.css
-index 6750f1d..73e3ed6 100644
+index 6750f1d..985b0b9 100644
 --- a/apps/readest-app/src/styles/globals.css
 +++ b/apps/readest-app/src/styles/globals.css
-@@ -1301,11 +1301,43 @@
+@@ -1301,11 +1301,53 @@
      background-color: var(--color-base-100) !important;
    }
  
-+  /* The lists of annotations and bookmarks beside a book: the book's own font size (Settings > Font >
-+     Default Font Size) and no space between the lines. Readest's sizes there are made for a phone.
++  /* The lists of annotations and bookmarks beside a book: two pixels below the book's own font size
++     (Settings > Font > Default Font Size), four lines of a highlight, and no space between the lines.
++     Readest's sizes there are made for a phone.
 +     In this layer, since its !important sizes win over any outside it. */
 +  [data-eink='true'] .sidebar-content .booknote-item {
-+    --size: var(--book-font-size, 1rem);
++    --size: max(0.625rem, calc(var(--book-font-size, 1rem) - 2px));
 +    :is(.booknote-text, .line-clamp-3, .prose, .prose *) {
 +      font-size: var(--size) !important;
 +      line-height: 1 !important;
 +    }
 +    /* Room for the tail of a "g" on the last line, which would be cut off. */
 +    .line-clamp-3 {
++      -webkit-line-clamp: 4 !important;
 +      padding-bottom: 0.07em;
 +    }
 +    /* The first line stands level with the dot. */
@@ -1435,6 +3002,14 @@ index 6750f1d..73e3ed6 100644
      border: 1px solid var(--color-base-content) !important;
    }
  
++  /* The tapped book, until its page is drawn (useOpenBook.ts). */
++  [data-eink='true'] [data-opening] :is(.bookitem-main, .compact-cover) {
++    outline: 5px solid var(--color-base-content);
++  }
++  [data-eink='true'] [data-opening] .compact-cover .bookitem-main {
++    outline: none;
++  }
++
 +  /* One outline around a cover and what is attached to it. */
 +  .compact-cover :is(.bookitem-main, .bookitem-main .fallback-cover) {
 +    border-width: 0 !important;
@@ -1451,7 +3026,7 @@ index 6750f1d..73e3ed6 100644
    [data-eink='true'] .popup-container {
      border: 1px solid var(--color-base-content) !important;
      background-color: var(--color-base-100) !important;
-@@ -1977,3 +2009,99 @@
+@@ -1977,3 +2019,99 @@
      block-size: auto;
    }
  }
@@ -1551,8 +3126,49 @@ index 6750f1d..73e3ed6 100644
 +    -webkit-line-clamp: none;
 +  }
 +}
+diff --git a/apps/readest-app/src/utils/deviceEdges.ts b/apps/readest-app/src/utils/deviceEdges.ts
+new file mode 100644
+index 0000000..ac01290
+--- /dev/null
++++ b/apps/readest-app/src/utils/deviceEdges.ts
+@@ -0,0 +1,13 @@
++declare global {
++  interface Window {
++    /** Set by a port to a device where only the page itself opens the bars, such as the reMarkable. */
++    __READEST_NO_EDGE_BARS?: boolean;
++  }
++}
++
++/**
++ * Whether the strips along the top and bottom of a book open the header and footer bars. They
++ * are made for a mouse that comes near. Under a finger or a pen the lower one lies over the
++ * reading progress, whose tap hides and shows it.
++ */
++export const edgesOpenBars = () => typeof window === 'undefined' || !window.__READEST_NO_EDGE_BARS;
+diff --git a/apps/readest-app/src/utils/devicePen.ts b/apps/readest-app/src/utils/devicePen.ts
+new file mode 100644
+index 0000000..c2aba95
+--- /dev/null
++++ b/apps/readest-app/src/utils/devicePen.ts
+@@ -0,0 +1,16 @@
++declare global {
++  interface Window {
++    /**
++     * Set as a pointer goes down, by a port whose pen strokes only select, such as the
++     * reMarkable's: whether that pointer is the pen.
++     */
++    __READEST_PEN?: boolean;
++  }
++}
++
++/**
++ * Whether the page was last touched with a pen whose strokes only select. They never turn the
++ * page, mark it or show the bars, so one that misses the text does nothing. A selection carried past the end of a page
++ * still goes on to the next one, and its taps do what a finger's do.
++ */
++export const isSelectingPen = () => typeof window !== 'undefined' && !!window.__READEST_PEN;
 diff --git a/apps/readest-app/src/utils/style.ts b/apps/readest-app/src/utils/style.ts
-index fa75769..a288f73 100644
+index fa75769..1d0d0a0 100644
 --- a/apps/readest-app/src/utils/style.ts
 +++ b/apps/readest-app/src/utils/style.ts
 @@ -1019,6 +1019,17 @@ const getParagraphLayoutStyles = (
@@ -1573,7 +3189,37 @@ index fa75769..a288f73 100644
    p > font:only-child { 
      display: flow-root; 
    }
-@@ -2100,6 +2111,33 @@ export const applyNamespacedAttributes = (document: Document) => {
+@@ -1910,8 +1921,16 @@ export const transformStylesheet = (
+     quoted.push(value);
+     return `READEST_STR_${quoted.length - 1}_PLACEHOLDER`;
+   });
+-  css = css.replace(/@media[^{]*/gi, (prelude) =>
+-    prelude.replace(
++  // Readest Lite's page engine gives no access to parsed rules, so there the text pass has to do.
++  const isLandscape = typeof CSSMediaRule === 'undefined' ? vw > vh : null;
++  css = css.replace(/@media[^{]*/gi, (prelude) => {
++    if (isLandscape !== null)
++      prelude = prelude.replace(
++        /\(\s*orientation\s*:\s*(landscape|portrait)\s*\)/gi,
++        (_, mode: string) =>
++          (mode.toLowerCase() === 'landscape') === isLandscape ? always : never,
++      );
++    return prelude.replace(
+       /\(\s*(min|max)-(width|height)\s*:\s*([^)]+?)\s*\)/gi,
+       (feature, bound: string, axis: string, length: string) => {
+         // Only lengths that are already px can be resolved without guessing at
+@@ -1924,8 +1943,8 @@ export const transformStylesheet = (
+           ? always
+           : never;
+       },
+-    ),
+-  );
++    );
++  });
+   // A section iframe spans its own columns, so its native vw/vh can depend
+   // on the number of pages. Resolve declaration values against the reader.
+   // Whole tokens are matched, so a name like `.a-10vw` is left alone (the web
+@@ -2100,6 +2119,33 @@ export const applyNamespacedAttributes = (document: Document) => {
    }
  };
  
@@ -1607,7 +3253,7 @@ index fa75769..a288f73 100644
  /**
   * Mirror the top document's `data-eink` onto the book document so a user
   * stylesheet can branch on screen type (#5795). `userStylesheet` is in
-@@ -2617,14 +2655,21 @@ export const getOverlayerBlendMode = ({
+@@ -2617,14 +2663,21 @@ export const getOverlayerBlendMode = ({
    return isDarkPage ? 'screen' : 'multiply';
  };
  

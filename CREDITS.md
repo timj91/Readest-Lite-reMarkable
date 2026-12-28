@@ -11,7 +11,7 @@
 
 | Project | What it does here | License |
 | --- | --- | --- |
-| [AppLoad](https://github.com/asivery/rm-appload), by asivery | Runs the app in a window. Not included | GPL-3.0 |
+| [AppLoad](https://github.com/asivery/rm-appload), by asivery | Runs the app in a window. Not included, except for one file: the line in the tablet's menu ([`package/menu/readest-menu.qmd`](package/menu/readest-menu.qmd)) is made from AppLoad's own | GPL-3.0 |
 | [XOVI](https://github.com/asivery/xovi), by asivery | What AppLoad is built on. Not included | LGPL-3.0 |
 | [Vellum](https://github.com/vellum-dev/vellum), by [Mitchell Scott](https://github.com/rmitchellscott) | Installs AppLoad. Not included | MIT |
 | [reManager](https://github.com/rmitchellscott/reManager), by [Mitchell Scott](https://github.com/rmitchellscott) | Installs AppLoad through a graphical app. Not included | GPL-3.0 |

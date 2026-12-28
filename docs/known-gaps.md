@@ -16,6 +16,8 @@
 - After the app is closed from AppLoad's bar, it can keep running for up to a minute to send the last changes.
 - reMarkable's own sync may start when Wi-Fi comes on, and be interrupted when it goes off.
 - The tablet's Wi-Fi switch may show the wrong state while the app has Wi-Fi on.
+- After an OS update, Readest is no longer in the tablet's menu until the installer is run again.
+- A page key turns the page by a tap at the edge of the page. Where a highlight lies there, its menu opens instead.
 - A quick flick can be ignored while the app is busy. The next one works.
 - On the Move, two long page titles in Settings, such as "Behavior > Customize Toolbar", are cut off.
 - Long titles in the library are cut off without a "…".

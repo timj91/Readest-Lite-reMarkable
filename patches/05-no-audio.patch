@@ -76,11 +76,80 @@ index 0000000..3943594
 +    expect(toolbar.isSpeakOnToolbar(['copy'])).toBe(false);
 +  });
 +});
+diff --git a/apps/readest-app/src/__tests__/utils/deviceDrawing.test.tsx b/apps/readest-app/src/__tests__/utils/deviceDrawing.test.tsx
+new file mode 100644
+index 0000000..6e76a7f
+--- /dev/null
++++ b/apps/readest-app/src/__tests__/utils/deviceDrawing.test.tsx
+@@ -0,0 +1,55 @@
++import { cleanup, render, screen } from '@testing-library/react';
++import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
++import type { CommandRegistryOptions } from '@/services/commandRegistry';
++
++vi.mock('@/utils/supabase', () => ({ supabase: {} }));
++vi.mock('@/hooks/useKeyDownActions', () => ({ useKeyDownActions: () => ({ current: null }) }));
++vi.mock('@/hooks/useTranslation', () => ({
++  useTranslation: () => (s: string, o?: { action?: string }) =>
++    s.replace('{{action}}', o?.action ?? ''),
++}));
++
++/** What a port that can't show ink (`__READEST_NO_DRAWING`) leaves out. */
++const offered = async () => {
++  const { default: Menu } = await import('@/app/reader/components/annotator/QuickActionMenu');
++  const { buildCommandRegistry } = await import('@/services/commandRegistry');
++  render(<Menu bookKey='book-1' selectedAction={null} onActionSelect={() => {}} />);
++  const commands = buildCommandRegistry({
++    _: (s: string) => s,
++    openSettingsPanel: () => {},
++    isDesktop: true,
++  } as unknown as CommandRegistryOptions).map((c) => c.id);
++  return {
++    draw: !!screen.queryByText('Instant Draw'),
++    highlight: !!screen.queryByText('Instant Highlight'),
++    setting: commands.includes('settings.control.showInstantDrawButton'),
++    quickAction: commands.includes('settings.control.quickAction'),
++  };
++};
++
++describe('a device that cannot show ink', () => {
++  beforeEach(() => vi.resetModules());
++  afterEach(() => {
++    cleanup();
++    delete window.__READEST_NO_DRAWING;
++  });
++
++  it('offers Instant Draw where ink can be shown', async () => {
++    expect(await offered()).toEqual({
++      draw: true,
++      highlight: true,
++      setting: true,
++      quickAction: true,
++    });
++  });
++
++  it('leaves it out, and only that, where it cannot', async () => {
++    window.__READEST_NO_DRAWING = true;
++    expect(await offered()).toEqual({
++      draw: false,
++      highlight: true,
++      setting: false,
++      quickAction: true,
++    });
++  });
++});
 diff --git a/apps/readest-app/src/app/library/components/BookItem.tsx b/apps/readest-app/src/app/library/components/BookItem.tsx
-index 12803df..198ee4e 100644
+index 12803df..93a2eb4 100644
 --- a/apps/readest-app/src/app/library/components/BookItem.tsx
 +++ b/apps/readest-app/src/app/library/components/BookItem.tsx
-@@ -27,6 +27,8 @@ import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
+@@ -16,6 +16,7 @@ import { useTranslation } from '@/hooks/useTranslation';
+ import { useSettingsStore } from '@/store/settingsStore';
+ import { useResponsiveSize } from '@/hooks/useResponsiveSize';
+ import { LibraryCoverFitType, LibraryViewModeType } from '@/types/settings';
++import { canHoldScreen } from '@/utils/keptScreen';
+ import { navigateToLogin } from '@/utils/nav';
+ import { isReadestCloudStorageActive } from '@/services/sync/cloudSyncProvider';
+ import { isFeedBook } from '@/services/rss/feedBookUrl';
+@@ -27,6 +28,8 @@ import { INDETERMINATE_PROGRESS } from '@/utils/transfer';
  import { getBookTags, showsReadingProgress } from '../utils/libraryUtils';
  import ReadingProgress from './ReadingProgress';
  import BookCover from '@/components/BookCover';
@@ -89,7 +158,7 @@ index 12803df..198ee4e 100644
  
  interface BookItemProps {
    book: Book;
-@@ -36,6 +38,8 @@ interface BookItemProps {
+@@ -36,6 +39,8 @@ interface BookItemProps {
    coverFit: LibraryCoverFitType;
    skeuomorphicCovers?: boolean;
    coverOnly?: boolean;
@@ -98,7 +167,7 @@ index 12803df..198ee4e 100644
    isSelectMode: boolean;
    bookSelected: boolean;
    transferProgress: number | null;
-@@ -56,6 +60,7 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -56,6 +61,7 @@ const BookItem: React.FC<BookItemProps> = ({
    coverFit,
    skeuomorphicCovers,
    coverOnly = false,
@@ -106,7 +175,30 @@ index 12803df..198ee4e 100644
    isSelectMode,
    bookSelected,
    transferProgress,
-@@ -167,6 +172,103 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -70,8 +76,10 @@ const BookItem: React.FC<BookItemProps> = ({
+   const router = useRouter();
+   const { user } = useAuth();
+   const { appService } = useEnv();
+-  const { settings } = useSettingsStore();
+-  const showSpine = skeuomorphicCovers ?? settings.librarySkeuomorphicCovers;
++  // Field selectors: a card has no use for the settings a sync writes several times at the start.
++  const skeuomorphicSetting = useSettingsStore((s) => s.settings.librarySkeuomorphicCovers);
++  const isCloudStorageActive = useSettingsStore((s) => isReadestCloudStorageActive(s.settings));
++  const showSpine = skeuomorphicCovers ?? skeuomorphicSetting;
+   const iconSize15 = useResponsiveSize(15);
+ 
+   // Reset during render, not in an effect: a cached cover reports its size
+@@ -121,8 +129,7 @@ const BookItem: React.FC<BookItemProps> = ({
+     !isAudiobook(book) &&
+     (isBookOrbitSyncedBook(book)
+       ? !book.downloadedAt
+-      : (!book.uploadedAt && isReadestCloudStorageActive(settings)) ||
+-        (!!book.uploadedAt && !book.downloadedAt));
++      : (!book.uploadedAt && isCloudStorageActive) || (!!book.uploadedAt && !book.downloadedAt));
+ 
+   const handleCloudAction = () => {
+     if (isBookOrbitSyncedBook(book)) {
+@@ -167,6 +174,103 @@ const BookItem: React.FC<BookItemProps> = ({
    // instead of the duration/remaining-time label audiobooks get.
    const episodeCountLabel = _('{{count}} episodes', { count: book.episodeCount ?? 0 });
  
@@ -210,7 +302,7 @@ index 12803df..198ee4e 100644
    return (
      <div
        role='none'
-@@ -183,101 +285,23 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -183,101 +287,23 @@ const BookItem: React.FC<BookItemProps> = ({
        )}
        onClick={(e) => e.stopPropagation()}
      >
@@ -328,7 +420,7 @@ index 12803df..198ee4e 100644
          <div
            className={clsx(
              'flex w-full flex-col p-0',
-@@ -333,7 +357,7 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -333,7 +359,7 @@ const BookItem: React.FC<BookItemProps> = ({
                mode === 'grid' &&
                  !(
                    isAbsBook ||
@@ -337,7 +429,18 @@ index 12803df..198ee4e 100644
                    book.absDownloadedAt ||
                    showsReadingProgress(book, pageCount)
                  ) &&
-@@ -411,7 +435,7 @@ const BookItem: React.FC<BookItemProps> = ({
+@@ -398,7 +424,9 @@ const BookItem: React.FC<BookItemProps> = ({
+                 <button
+                   aria-label={_('Show Book Details')}
+                   className={clsx(
+-                    'show-detail-button touch-target sm:opacity-0 sm:group-hover:opacity-100',
++                    'show-detail-button touch-target sm:opacity-0',
++                    // A finger is no pointer that rests: there it would come and go with each tap.
++                    !canHoldScreen() && 'sm:group-hover:opacity-100',
+                     mode === 'grid' && 'max-sm:hidden',
+                   )}
+                   onPointerDown={(e) => e.stopPropagation()}
+@@ -411,7 +439,7 @@ const BookItem: React.FC<BookItemProps> = ({
                    </div>
                  </button>
                )}
@@ -419,6 +522,108 @@ index ed3e467..ee38bb6 100644
          .flatMap(({ links }) => pickAudioLinks(links))
          .filter((link): link is OPDSAcquisitionLink & { href: string } => !!link.href)
          .map((link) => ({
+diff --git a/apps/readest-app/src/app/reader/components/BooksGrid.tsx b/apps/readest-app/src/app/reader/components/BooksGrid.tsx
+index 0e05349..ad18ceb 100644
+--- a/apps/readest-app/src/app/reader/components/BooksGrid.tsx
++++ b/apps/readest-app/src/app/reader/components/BooksGrid.tsx
+@@ -12,6 +12,7 @@ import { useSidebarStore } from '@/store/sidebarStore';
+ import { useBookDataStore } from '@/store/bookDataStore';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { useDrag } from '@/hooks/useDrag';
++import { canDraw } from '@/utils/deviceDrawing';
+ import { getGridTemplate, getInsetEdges } from '@/utils/grid';
+ import { getDirFromUILanguage } from '@/utils/rtl';
+ import { getRendererLayout, isRendererSpread } from '@/utils/duo';
+@@ -25,6 +26,7 @@ import {
+ import { tauriSetWindowTitle } from '@/utils/window';
+ import { useContentInsets } from '../hooks/useContentInsets';
+ import { useFirstPageShown } from '../hooks/useFirstPageShown';
++import { usePageBesideSidebar } from '../hooks/usePageBesideSidebar';
+ import { usePageOverflow } from '../hooks/usePageOverflow';
+ import {
+   type BottomCornerRadii,
+@@ -405,11 +407,13 @@ const BookCellInner: React.FC<BookCellProps> = ({
+       {firstPageShown && (
+         <>
+           {/* After the page chrome so it can't paint over ink near the edges. */}
+-          <HandwritingOverlay
+-            bookKey={bookKey}
+-            gridInsets={liftDrawingBar ? popupInsets : gridInsets}
+-            buttonInsets={liftDrawingBar ? buttonInsets : undefined}
+-          />
++          {canDraw() && (
++            <HandwritingOverlay
++              bookKey={bookKey}
++              gridInsets={liftDrawingBar ? popupInsets : gridInsets}
++              buttonInsets={liftDrawingBar ? buttonInsets : undefined}
++            />
++          )}
+           <BookmarkPullDown bookKey={bookKey} ribbonHidden={!!hoveredBookKey} slideRef={slideRef} />
+           <PageNavigationButtons bookKey={bookKey} isDropdownOpen={isDropdownOpen} />
+           <JumpReturn bookKey={bookKey} gridInsets={gridInsets} />
+@@ -500,6 +504,7 @@ const BooksGrid: React.FC<BooksGridProps> = ({ bookKeys, onCloseBook, onGoToLibr
+   // (#4991); side by side, or stacked on a portrait screen.
+   const [split, setSplit] = useState<number | null>(null);
+   const gridRef = useRef<HTMLDivElement>(null);
++  const movedPage = usePageBesideSidebar(gridRef, bookKeys);
+   const isStacked = aspectRatio < 1;
+   const gridTemplate = getGridTemplate(bookKeys.length, aspectRatio, split);
+   const isRtl = () => !!gridRef.current && getComputedStyle(gridRef.current).direction === 'rtl';
+@@ -641,6 +646,7 @@ const BooksGrid: React.FC<BooksGridProps> = ({ bookKeys, onCloseBook, onGoToLibr
+   const gridStyle = {
+     gridTemplateColumns: gridTemplate.columns,
+     gridTemplateRows: gridTemplate.rows,
++    ...(movedPage && { flex: 'none', width: `${movedPage.width}px` }),
+   };
+   const isHoveredAnim = bookKeys.length > 2;
+   // Stacked, a shown header starts its buttons 6px below the seam: while a
+@@ -676,6 +682,12 @@ const BooksGrid: React.FC<BooksGridProps> = ({ bookKeys, onCloseBook, onGoToLibr
+           onGoToLibrary={onGoToLibrary}
+         />
+       ))}
++      {movedPage && movedPage.shown < movedPage.width && (
++        <div
++          className='bg-base-100 absolute inset-y-0 end-0 z-40'
++          style={{ insetInlineStart: `${movedPage.shown}px` }}
++        />
++      )}
+       {bookKeys.length === 2 && (
+         <div
+           role='slider'
+diff --git a/apps/readest-app/src/app/reader/components/HeaderBar.tsx b/apps/readest-app/src/app/reader/components/HeaderBar.tsx
+index 6643616..b6412d9 100644
+--- a/apps/readest-app/src/app/reader/components/HeaderBar.tsx
++++ b/apps/readest-app/src/app/reader/components/HeaderBar.tsx
+@@ -27,7 +27,9 @@ import { AnnotationToolType } from '@/types/annotator';
+ import { saveViewSettings } from '@/helpers/settings';
+ import { getHeaderTriggerHeight, getHorizontalInsetStyle } from '@/utils/insets';
+ import { getBookDataAttributes } from '@/utils/book';
++import { edgesOpenBars } from '@/utils/deviceEdges';
+ import { eventDispatcher } from '@/utils/event';
++import { canDraw } from '@/utils/deviceDrawing';
+ import { getDirFromUILanguage } from '@/utils/rtl';
+ import { isForcedMobileLayout } from '../utils/mobileLayout';
+ import { HighlighterIcon } from '@/components/HighlighterIcon';
+@@ -234,7 +236,9 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
+         tabIndex={-1}
+         className={clsx(
+           'absolute top-0 z-10 w-full',
+-          isMobile || annotationHovered ? 'pointer-events-none' : 'pointer-events-auto',
++          isMobile || annotationHovered || !edgesOpenBars()
++            ? 'pointer-events-none'
++            : 'pointer-events-auto',
+         )}
+         style={{ height: `${triggerHeight}px` }}
+         onClick={() => setHoveredBookKey(bookKey)}
+@@ -334,7 +338,7 @@ const HeaderBar: React.FC<HeaderBarProps> = ({
+             {showTools && <DuoBookModeToggler bookKey={bookKey} />}
+             {/* Last in the scroller, so it sits beside the Quick Action
+                 button: the two instant tools stay together (#8044). */}
+-            {showTools && viewSettings?.showInstantDrawButton && (
++            {showTools && canDraw() && viewSettings?.showInstantDrawButton && (
+               <Button
+                 icon={<PiScribbleLoop size={iconSize18} />}
+                 label={_('Instant {{action}}', { action: _('Draw') })}
 diff --git a/apps/readest-app/src/app/reader/components/ProofreadRules.tsx b/apps/readest-app/src/app/reader/components/ProofreadRules.tsx
 index 3fd66b3..b844cc3 100644
 --- a/apps/readest-app/src/app/reader/components/ProofreadRules.tsx
@@ -516,6 +721,27 @@ index 728a2b7..d620e17 100644
            </div>
          </div>
          {/* Pinned: the scope select stays reachable however tight the popup is. */}
+diff --git a/apps/readest-app/src/app/reader/components/annotator/QuickActionMenu.tsx b/apps/readest-app/src/app/reader/components/annotator/QuickActionMenu.tsx
+index f31e624..7e03420 100644
+--- a/apps/readest-app/src/app/reader/components/annotator/QuickActionMenu.tsx
++++ b/apps/readest-app/src/app/reader/components/annotator/QuickActionMenu.tsx
+@@ -6,6 +6,7 @@ import { AnnotationToolType } from '@/types/annotator';
+ import { useTranslation } from '@/hooks/useTranslation';
+ import { annotationToolQuickActions, getOfferedQuickActions } from './AnnotationTools';
+ import { eventDispatcher } from '@/utils/event';
++import { canDraw } from '@/utils/deviceDrawing';
+ import MenuItem from '@/components/MenuItem';
+ import Menu from '@/components/Menu';
+ 
+@@ -68,7 +69,7 @@ const QuickActionMenu: React.FC<QuickActionMenuProps> = ({
+           onClick={() => handleActionClick(button.type)}
+         />
+       ))}
+-      {bookKey && (
++      {bookKey && canDraw() && (
+         <MenuItem
+           label={_('Instant {{action}}', { action: _('Draw') })}
+           Icon={PiScribbleLoop}
 diff --git a/apps/readest-app/src/app/reader/components/footerbar/DesktopFooterBar.tsx b/apps/readest-app/src/app/reader/components/footerbar/DesktopFooterBar.tsx
 index aea7232..a165bee 100644
 --- a/apps/readest-app/src/app/reader/components/footerbar/DesktopFooterBar.tsx
@@ -543,10 +769,18 @@ index aea7232..a165bee 100644
          <Button
            icon={getNavigationIcon(viewSettings?.rtl, <RiArrowRightSLine />, <RiArrowLeftSLine />)}
 diff --git a/apps/readest-app/src/app/reader/components/footerbar/FooterBar.tsx b/apps/readest-app/src/app/reader/components/footerbar/FooterBar.tsx
-index 56500bf..51373f6 100644
+index 56500bf..decf909 100644
 --- a/apps/readest-app/src/app/reader/components/footerbar/FooterBar.tsx
 +++ b/apps/readest-app/src/app/reader/components/footerbar/FooterBar.tsx
-@@ -33,6 +33,7 @@ import MobileFooterBar from './MobileFooterBar';
+@@ -22,6 +22,7 @@ import { useTranslation } from '@/hooks/useTranslation';
+ import { getDirFromUILanguage } from '@/utils/rtl';
+ import { useDeviceControlStore } from '@/store/deviceStore';
+ import { useThemeStore } from '@/store/themeStore';
++import { edgesOpenBars } from '@/utils/deviceEdges';
+ import { eventDispatcher } from '@/utils/event';
+ import type { FooterBarProps, NavigationHandlers, FooterBarChildProps } from './types';
+ import { debounce } from '@/utils/debounce';
+@@ -33,6 +34,7 @@ import MobileFooterBar from './MobileFooterBar';
  import DesktopFooterBar from './DesktopFooterBar';
  import { getFooterBarPosition, HORIZONTAL_SCROLLBAR_LIFT } from './position';
  import TTSControl from '../tts/TTSControl';
@@ -554,7 +788,16 @@ index 56500bf..51373f6 100644
  
  const FooterBar: React.FC<FooterBarProps> = ({
    bookKey,
-@@ -401,7 +402,7 @@ const FooterBar: React.FC<FooterBarProps> = ({
+@@ -346,7 +348,7 @@ const FooterBar: React.FC<FooterBarProps> = ({
+         className={clsx(
+           'absolute bottom-0 start-0 z-10 flex h-[52px] w-full',
+           needHorizontalScroll && [HORIZONTAL_SCROLLBAR_LIFT, 'sm:h-7!'],
+-          isMobile || annotationHovered ? 'pointer-events-none' : '',
++          isMobile || annotationHovered || !edgesOpenBars() ? 'pointer-events-none' : '',
+         )}
+         onMouseEnter={() => !isMobile && setHoveredBookKey(bookKey)}
+         onTouchStart={() => !isMobile && setHoveredBookKey(bookKey)}
+@@ -401,7 +403,7 @@ const FooterBar: React.FC<FooterBarProps> = ({
          <div className='bg-base-100 pointer-events-none absolute bottom-0 start-0 hidden h-[17px] w-full sm:block' />
        )}
  
@@ -909,18 +1152,25 @@ index e4b0bb4..7dc17f5 100644
      for (const column of book.metadata?.calibreColumns || []) {
        const field = getBookshelfField(
 diff --git a/apps/readest-app/src/services/commandRegistry.ts b/apps/readest-app/src/services/commandRegistry.ts
-index 3a4db5b..201cbd0 100644
+index 3a4db5b..a603753 100644
 --- a/apps/readest-app/src/services/commandRegistry.ts
 +++ b/apps/readest-app/src/services/commandRegistry.ts
-@@ -9,6 +9,7 @@ import { TbSunMoon } from 'react-icons/tb';
+@@ -9,6 +9,8 @@ import { TbSunMoon } from 'react-icons/tb';
  import { MdRefresh } from 'react-icons/md';
  import { IconType } from 'react-icons';
  import { stubTranslation as _ } from '@/utils/misc';
 +import { hasAudio } from '@/utils/deviceAudio';
++import { canDraw } from '@/utils/deviceDrawing';
  
  export type CommandCategory = 'settings' | 'actions' | 'navigation';
  
-@@ -905,6 +906,7 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
+@@ -900,11 +902,13 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
+ 
+   // add control panel items
+   for (const def of controlPanelItems) {
++    if (def.id === 'settings.control.showInstantDrawButton' && !canDraw()) continue;
+     items.push(createSettingsItem(def, 'Control', 'Behavior'));
+   }
  
    // add language panel items
    for (const def of languagePanelItems) {
@@ -928,7 +1178,7 @@ index 3a4db5b..201cbd0 100644
      items.push(createSettingsItem(def, 'Language'));
    }
  
-@@ -916,7 +918,7 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
+@@ -916,7 +920,7 @@ export const buildCommandRegistry = (options: CommandRegistryOptions): CommandIt
    }
  
    // add tts panel items
@@ -1021,3 +1271,21 @@ index 0000000..501a20b
 + * shelves stay as other devices synced them.
 + */
 +export const hasAudio = () => typeof window === 'undefined' || !window.__READEST_NO_AUDIO;
+diff --git a/apps/readest-app/src/utils/deviceDrawing.ts b/apps/readest-app/src/utils/deviceDrawing.ts
+new file mode 100644
+index 0000000..f085bf1
+--- /dev/null
++++ b/apps/readest-app/src/utils/deviceDrawing.ts
+@@ -0,0 +1,12 @@
++declare global {
++  interface Window {
++    /** Set by a port to a device whose screen can't show ink, such as the reMarkable. */
++    __READEST_NO_DRAWING?: boolean;
++  }
++}
++
++/**
++ * Whether this device can show ink drawn on a page. Without it, Instant Draw is left out: its
++ * strokes would be saved unseen. Drawings from other devices stay in the book's notes, untouched.
++ */
++export const canDraw = () => typeof window === 'undefined' || !window.__READEST_NO_DRAWING;
